@@ -97,13 +97,14 @@ function StartCanonicalContent({
   // generation running that nobody is waiting for.
   // The cancel names no generation, so it is awaited before closing: once
   // closed, the user could start another one that a late cancel would stop.
-  // A failed cancel still closes.
+  // A failed cancel still closes: the dialog cannot do more about it.
   async function handleDismiss() {
     try {
       if (generating) await cancelChallengeGeneration()
-    } finally {
-      onClose()
+    } catch {
+      // Ignored on purpose; closing is what the user asked for.
     }
+    onClose()
   }
 
   return (
