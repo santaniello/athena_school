@@ -537,4 +537,44 @@ describe('ArchitectureLabScreen', () => {
     expect(onStartExam).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+
+  it('refreshes the Interview list for a generation that finished after the view was left and opened again', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems).mockResolvedValue([
+      canonicalProblem('url-shortener', 'URL shortener'),
+    ])
+    let finish: (
+      challenge: Awaited<ReturnType<typeof generateCanonicalChallenge>>,
+    ) => void = () => {}
+    vi.mocked(generateCanonicalChallenge).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const view = (kind: 'INTERVIEW' | 'PRACTICE') => (
+      <ArchitectureLabScreen kind={kind} experienceLevel="intermediate" onStartExam={onStartExam} />
+    )
+    const { rerender } = render(view('INTERVIEW'))
+    await user.click(await screen.findByRole('button', { name: 'Start' }))
+    await user.click(screen.getByRole('button', { name: 'Start' }))
+
+    // The user leaves for Practice mid-generation and comes back
+    rerender(view('PRACTICE'))
+    rerender(view('INTERVIEW'))
+    await screen.findByText('URL shortener')
+    await waitFor(() => expect(listCanonicalProblems).toHaveBeenCalledTimes(2))
+
+    finish({
+      id: 'c9',
+      kind: 'INTERVIEW',
+      title: 'URL shortener',
+      topic: 'url shortener',
+      difficulty: 'INTERMEDIATE',
+      timeLimitMinutes: 45,
+    })
+
+    // The list on screen is read again, and no exam rules pop up
+    await waitFor(() => expect(listCanonicalProblems).toHaveBeenCalledTimes(3))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
 })

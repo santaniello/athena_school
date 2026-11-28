@@ -35,7 +35,12 @@ function problem(id: string, name: string, history = false): CanonicalProblem {
 }
 
 function renderTab(overrides: Partial<Parameters<typeof CanonicalInterviewTab>[0]> = {}) {
-  const props = { onReady: vi.fn(), onHistory: vi.fn(), ...overrides }
+  const props = {
+    onReady: vi.fn(),
+    onHistory: vi.fn(),
+    onGeneratedAfterClose: vi.fn(),
+    ...overrides,
+  }
   render(<CanonicalInterviewTab {...props} />)
   return props
 }
@@ -249,5 +254,18 @@ describe('CanonicalInterviewTab', () => {
     } finally {
       act(() => setLabLanguage('en'))
     }
+  })
+
+  it('reads the list again when the screen bumps the refresh token', async () => {
+    vi.mocked(listCanonicalProblems)
+      .mockResolvedValueOnce([problem('url-shortener', 'URL shortener')])
+      .mockResolvedValueOnce([problem('url-shortener', 'URL shortener, generated')])
+    const props = { onReady: vi.fn(), onHistory: vi.fn(), onGeneratedAfterClose: vi.fn() }
+    const { rerender } = render(<CanonicalInterviewTab {...props} refreshToken={0} />)
+    await screen.findByText('URL shortener')
+
+    rerender(<CanonicalInterviewTab {...props} refreshToken={1} />)
+
+    expect(await screen.findByText('URL shortener, generated')).toBeInTheDocument()
   })
 })

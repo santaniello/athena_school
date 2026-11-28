@@ -23,6 +23,12 @@ interface CanonicalInterviewTabProps {
   onReady: (exam: ExamToStart) => void
   // History was clicked on a problem.
   onHistory: (problem: CanonicalProblem) => void
+  // Bumped by the screen to read the list again. The screen owns it because a
+  // generation can finish after this tab was unmounted (the user switched to
+  // Practice) and mounted again: the new tab must still see it.
+  refreshToken?: number
+  // A generation finished after its dialog, or this whole tab, was closed.
+  onGeneratedAfterClose: () => void
 }
 
 // A difficulty that was never generated has not been started either.
@@ -47,6 +53,8 @@ function CanonicalInterviewTab({
   experienceLevel,
   onReady,
   onHistory,
+  refreshToken = 0,
+  onGeneratedAfterClose,
 }: CanonicalInterviewTabProps) {
   const { t, i18n } = useTranslation()
   // The backend writes names and summaries in the profile's language, which
@@ -74,7 +82,7 @@ function CanonicalInterviewTab({
     return () => {
       stale = true
     }
-  }, [reloadToken, language])
+  }, [reloadToken, refreshToken, language])
   // Stryker restore BooleanLiteral,BlockStatement
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
@@ -184,7 +192,7 @@ function CanonicalInterviewTab({
           reload()
           onReady(exam)
         }}
-        onGeneratedAfterClose={reload}
+        onGeneratedAfterClose={onGeneratedAfterClose}
       />
     </>
   )

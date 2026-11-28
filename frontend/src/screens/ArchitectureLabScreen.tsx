@@ -52,6 +52,9 @@ function ArchitectureLabScreen({ experienceLevel, kind, onStartExam }: Architect
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   const [pendingExam, setPendingExam] = useState<ExamToStart | null>(null)
   const [historyOf, setHistoryOf] = useState<HistoryChallenge | null>(null)
+  // Read again by the Interview list when a canonical generation finishes
+  // late, even if that list was unmounted and mounted again meanwhile.
+  const [canonicalRefresh, setCanonicalRefresh] = useState(0)
 
   const filtersActive =
     filter.query !== '' || filter.status !== '' || filter.difficulty !== '' || filter.topic !== ''
@@ -94,6 +97,8 @@ function ArchitectureLabScreen({ experienceLevel, kind, onStartExam }: Architect
           onHistory={(problem: CanonicalProblem) =>
             setHistoryOf({ id: problem.id, title: problem.name, canonical: true })
           }
+          refreshToken={canonicalRefresh}
+          onGeneratedAfterClose={() => setCanonicalRefresh((token) => token + 1)}
         />
       ) : (
         <>
