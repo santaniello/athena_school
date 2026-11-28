@@ -72,10 +72,16 @@ func (s *ChallengeService) Create(ctx context.Context, input CreateChallengeInpu
 
 // CreateCanonical validates and persists a canonical interview: it has no
 // source session, so the topic and the canonical problem id come from the
-// input. It returns domainexercise.ErrCanonicalChallengeExists when the
-// problem already has a challenge of that difficulty, and persists nothing
-// when the input is invalid.
+// input. It returns domainexercise.ErrCanonicalProblemNotFound when the id
+// names no canonical problem (a blank one included), so no interview is stored
+// that the catalog and the history cannot reach;
+// domainexercise.ErrCanonicalChallengeExists when the problem already has a
+// challenge of that difficulty; and persists nothing when the input is invalid.
 func (s *ChallengeService) CreateCanonical(ctx context.Context, input CreateChallengeInput) (domainexercise.Challenge, error) {
+	input.CanonicalProblemID = strings.TrimSpace(input.CanonicalProblemID)
+	if _, err := domainexercise.FindCanonicalProblem(input.CanonicalProblemID); err != nil {
+		return domainexercise.Challenge{}, fmt.Errorf("exercise: invalid canonical challenge: %w", err)
+	}
 	input.Kind = domainexercise.ChallengeKindInterview
 	return s.store(ctx, input, domainexercise.NormalizeTopic(input.Topic), "")
 }

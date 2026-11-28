@@ -44,6 +44,9 @@ var (
 	ErrChallengeKindInvalid = errors.New("challenge kind is invalid")
 	// ErrStarterDiagramNotAllowed is returned when an interview carries a starter diagram.
 	ErrStarterDiagramNotAllowed = errors.New("an interview challenge cannot have a starter diagram")
+	// ErrCanonicalProblemNotAllowed is returned when a practice carries a
+	// canonical problem id: only an interview is about a canonical problem.
+	ErrCanonicalProblemNotAllowed = errors.New("a practice challenge cannot have a canonical problem")
 	// ErrDifficultyInvalid is returned for an unknown difficulty.
 	ErrDifficultyInvalid = errors.New("challenge difficulty is invalid")
 	// ErrOriginInvalid is returned for an unknown origin.
@@ -167,6 +170,9 @@ func (c Challenge) Validate() error {
 	}
 	if c.Kind == ChallengeKindInterview && c.StarterDiagram != "" {
 		return ErrStarterDiagramNotAllowed
+	}
+	if c.Kind == ChallengeKindPractice && c.CanonicalProblemID != "" {
+		return ErrCanonicalProblemNotAllowed
 	}
 	if c.DefenseQuestions < MinDefenseQuestions || c.DefenseQuestions > MaxDefenseQuestions {
 		return ErrDefenseQuestionsInvalid
