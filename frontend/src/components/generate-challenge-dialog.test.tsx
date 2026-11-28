@@ -286,6 +286,23 @@ describe('GenerateChallengeDialog', () => {
     expect(props.onClose).toHaveBeenCalledOnce()
   })
 
+  it('closes only once the cancel of a running generation is acknowledged', async () => {
+    const user = userEvent.setup()
+    vi.mocked(generateChallenge).mockReturnValueOnce(deferred<GeneratedChallenge>().promise)
+    const cancel = deferred<void>()
+    vi.mocked(cancelChallengeGeneration).mockReturnValueOnce(cancel.promise)
+    const props = renderDialog()
+    await user.click(await screen.findByRole('radio', { name: /Caching/ }))
+    await user.type(screen.getByLabelText('What do you want to practice?'), 'cache aside')
+    await user.click(screen.getByRole('button', { name: 'Generate' }))
+
+    await user.keyboard('{Escape}')
+    expect(props.onClose).not.toHaveBeenCalled()
+    cancel.resolve()
+
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce())
+  })
+
   it('only closes, without cancelling anything, when dismissed while idle', async () => {
     const user = userEvent.setup()
     const props = renderDialog()

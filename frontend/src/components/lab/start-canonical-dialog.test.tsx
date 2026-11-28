@@ -174,6 +174,35 @@ describe('StartCanonicalDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('closes only once the cancel of a running generation is acknowledged', async () => {
+    vi.mocked(generateCanonicalChallenge).mockReturnValueOnce(
+      deferred<GeneratedChallenge>().promise,
+    )
+    const cancel = deferred<void>()
+    vi.mocked(cancelChallengeGeneration).mockReturnValueOnce(cancel.promise)
+    const { onClose } = renderDialog()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).not.toHaveBeenCalled()
+    cancel.resolve()
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  })
+
+  it('still closes when the cancel fails', async () => {
+    vi.mocked(generateCanonicalChallenge).mockReturnValueOnce(
+      deferred<GeneratedChallenge>().promise,
+    )
+    vi.mocked(cancelChallengeGeneration).mockRejectedValueOnce(new Error('boom'))
+    const { onClose } = renderDialog()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.keyboard('{Escape}')
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  })
+
   it('closes with Cancel when nothing is running, without cancelling anything', async () => {
     const { onClose } = renderDialog()
 

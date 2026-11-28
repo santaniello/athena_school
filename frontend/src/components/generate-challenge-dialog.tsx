@@ -146,9 +146,15 @@ function GenerateChallengeContent({
 
   // Dismissing the dialog (Escape, the close button) must not leave a
   // generation running that nobody is waiting for.
-  function handleDismiss() {
-    if (generating) void cancelChallengeGeneration()
-    onClose()
+  // The cancel names no generation, so it is awaited before closing: once
+  // closed, the user could start another one that a late cancel would stop.
+  // A failed cancel still closes.
+  async function handleDismiss() {
+    try {
+      if (generating) await cancelChallengeGeneration()
+    } finally {
+      onClose()
+    }
   }
 
   const trimmedGoal = goal.trim()
@@ -162,7 +168,7 @@ function GenerateChallengeContent({
   )
 
   return (
-    <Dialog open onOpenChange={(nextOpen) => !nextOpen && handleDismiss()}>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && void handleDismiss()}>
       <DialogContent
         closeLabel={t('common.close')}
         className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
