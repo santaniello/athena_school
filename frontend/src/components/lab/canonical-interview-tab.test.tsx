@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   generateCanonicalChallenge,
   listCanonicalProblems,
   type CanonicalProblem,
 } from '@/lib/exercise'
+import { setLabLanguage } from '@/i18n'
 import { CanonicalInterviewTab } from './canonical-interview-tab'
 
 vi.mock('@/lib/exercise', async (importOriginal) => {
@@ -186,5 +187,67 @@ describe('CanonicalInterviewTab', () => {
 
     expect(screen.getByText('URL shortener')).toBeInTheDocument()
     expect(screen.queryByText('Rate limiter')).not.toBeInTheDocument()
+  })
+
+  it('counts a problem once, as in progress when any difficulty is', async () => {
+    const both = problem('url-shortener', 'URL shortener')
+    both.difficulties[0] = {
+      difficulty: 'BEGINNER',
+      generated: true,
+      challengeId: 'c1',
+      status: 'COMPLETED',
+    }
+    both.difficulties[2] = {
+      difficulty: 'ADVANCED',
+      generated: true,
+      challengeId: 'c2',
+      status: 'IN_PROGRESS',
+    }
+    vi.mocked(listCanonicalProblems).mockResolvedValueOnce([both])
+
+    renderTab()
+
+    expect(await screen.findByText('1 in progress')).toBeInTheDocument()
+    expect(screen.getByText('0 completed')).toBeInTheDocument()
+  })
+
+  it('treats a difficulty that was never generated as not started', async () => {
+    const user = userEvent.setup()
+    const started = problem('url-shortener', 'URL shortener')
+    started.difficulties = started.difficulties.map((state, index) => ({
+      ...state,
+      generated: true,
+      challengeId: `c${index}`,
+      status: 'COMPLETED',
+    }))
+    vi.mocked(listCanonicalProblems).mockResolvedValueOnce([
+      started,
+      problem('rate-limiter', 'Rate limiter'),
+    ])
+    renderTab()
+    await screen.findByText('URL shortener')
+
+    await user.click(screen.getByRole('combobox', { name: 'Status' }))
+    await user.click(await screen.findByRole('option', { name: 'Not started' }))
+
+    expect(screen.getByText('Rate limiter')).toBeInTheDocument()
+    expect(screen.queryByText('URL shortener')).not.toBeInTheDocument()
+  })
+
+  it('reads the list again when the assistant language changes', async () => {
+    vi.mocked(listCanonicalProblems)
+      .mockResolvedValueOnce([problem('url-shortener', 'URL shortener')])
+      .mockResolvedValueOnce([problem('url-shortener', 'Encurtador de URL')])
+      .mockResolvedValue([problem('url-shortener', 'URL shortener')])
+    renderTab()
+    await screen.findByText('URL shortener')
+
+    try {
+      act(() => setLabLanguage('pt'))
+      expect(await screen.findByText('Encurtador de URL')).toBeInTheDocument()
+      expect(listCanonicalProblems).toHaveBeenCalledTimes(2)
+    } finally {
+      act(() => setLabLanguage('en'))
+    }
   })
 })

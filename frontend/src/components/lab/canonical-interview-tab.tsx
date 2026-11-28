@@ -11,6 +11,7 @@ import {
   listCanonicalProblems,
   type CanonicalProblem,
   type ChallengeStatus,
+  type DifficultyState,
   type ExamToStart,
 } from '@/lib/exercise'
 import { useTranslation } from 'react-i18next'
@@ -24,6 +25,21 @@ interface CanonicalInterviewTabProps {
   onHistory: (problem: CanonicalProblem) => void
 }
 
+// A difficulty that was never generated has not been started either.
+function effectiveStatus(state: DifficultyState): ChallengeStatus {
+  return state.generated ? (state.status as ChallengeStatus) : 'NOT_STARTED'
+}
+
+// One status per problem for the summary counts, so a problem is never counted
+// twice: any difficulty in progress makes it in progress, else any completed
+// one makes it completed.
+function problemStatus(problem: CanonicalProblem): ChallengeStatus | undefined {
+  const statuses = problem.difficulties.map(effectiveStatus)
+  if (statuses.includes('IN_PROGRESS')) return 'IN_PROGRESS'
+  if (statuses.includes('COMPLETED')) return 'COMPLETED'
+  return undefined
+}
+
 // The Interview tab: the fixed list of canonical problems, read with no model
 // call and no generation. See
 // specs/phases/phase-07-improve-arch-lab/03-canonical-interviews.md.
@@ -32,7 +48,10 @@ function CanonicalInterviewTab({
   onReady,
   onHistory,
 }: CanonicalInterviewTabProps) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  // The backend writes names and summaries in the profile's language, which
+  // the UI language follows: a language change reloads the list.
+  const language = i18n.language
   const [problems, setProblems] = useState<CanonicalProblem[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
@@ -55,13 +74,13 @@ function CanonicalInterviewTab({
     return () => {
       stale = true
     }
-  }, [reloadToken])
+  }, [reloadToken, language])
   // Stryker restore BooleanLiteral,BlockStatement
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
 
   const hasStatus = (problem: CanonicalProblem, wanted: ChallengeStatus) =>
-    problem.difficulties.some((state) => state.generated && state.status === wanted)
+    problem.difficulties.some((state) => effectiveStatus(state) === wanted)
   const needle = query.trim().toLowerCase()
   const visible = (problems ?? []).filter(
     (problem) =>
@@ -80,12 +99,13 @@ function CanonicalInterviewTab({
             <span>{t('canonical.problems', { count: problems.length })}</span>
             <span>
               {t('catalog.completed', {
-                count: problems.filter((problem) => hasStatus(problem, 'COMPLETED')).length,
+                count: problems.filter((problem) => problemStatus(problem) === 'COMPLETED').length,
               })}
             </span>
             <span>
               {t('catalog.inProgress', {
-                count: problems.filter((problem) => hasStatus(problem, 'IN_PROGRESS')).length,
+                count: problems.filter((problem) => problemStatus(problem) === 'IN_PROGRESS')
+                  .length,
               })}
             </span>
           </p>
