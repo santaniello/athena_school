@@ -190,11 +190,11 @@ func (r *ChallengeRepository) List(ctx context.Context, filter exercise.Challeng
 	return exercise.ChallengePage{Items: items, Total: total}, nil
 }
 
-// ListTopics returns the distinct topics of the challenges that come from a
-// session, alphabetically: the topics of the Practice tab's filter. A
-// canonical interview has none worth filtering by.
+// ListTopics returns the distinct topics of the practice challenges,
+// alphabetically: the topics of the Practice tab's filter. Interviews are left
+// out, canonical or not, since the Practice tab never lists them.
 func (r *ChallengeRepository) ListTopics(ctx context.Context) ([]string, error) {
-	rows, err := execer(ctx, r.db).QueryContext(ctx, `SELECT DISTINCT topic FROM challenges WHERE canonical_problem_id = '' ORDER BY topic`)
+	rows, err := execer(ctx, r.db).QueryContext(ctx, `SELECT DISTINCT topic FROM challenges WHERE kind = ? ORDER BY topic`, string(exercise.ChallengeKindPractice))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: listing challenge topics: %w", err)
 	}

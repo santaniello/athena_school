@@ -78,7 +78,8 @@ type ChallengeRepository interface {
 	// challenges of the given kind created from sessionID, newest first. An
 	// empty session id returns none.
 	ListTitlesBySourceSession(ctx context.Context, sessionID string, kind ChallengeKind, limit int) ([]string, error)
-	// ListTopics returns the distinct topics of all challenges, alphabetically.
+	// ListTopics returns the distinct topics of the practice challenges,
+	// alphabetically.
 	ListTopics(ctx context.Context) ([]string, error)
 }
 

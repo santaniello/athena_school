@@ -110,7 +110,8 @@ func (c *Catalog) count(status domainexercise.ProgressStatus) {
 	}
 }
 
-// ListTopics returns the distinct topics of all challenges, for the topic filter.
+// ListTopics returns the distinct topics of the practice challenges, for the
+// Practice tab's topic filter.
 func (s *CatalogService) ListTopics(ctx context.Context) ([]string, error) {
 	topics, err := s.challenges.ListTopics(ctx)
 	if err != nil {

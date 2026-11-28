@@ -457,11 +457,12 @@ func TestChallengeRepository_List_keepsChallengeFilterableByTopicAfterSessionDel
 }
 
 func TestChallengeRepository_ListTopics_returnsDistinctTopicsAlphabetically(t *testing.T) {
-	// Given challenges that repeat some topics
+	// Given practice challenges that repeat some topics
 	repo, _ := newTestChallengeRepository(t)
 	ctx := context.Background()
 	for id, topic := range map[string]string{"c1": "queues", "c2": "caching", "c3": "queues"} {
 		challenge := newTestChallenge(id)
+		challenge.Kind = exercise.ChallengeKindPractice
 		challenge.Topic = topic
 		createChallenges(t, repo, challenge)
 	}
@@ -632,14 +633,22 @@ func TestChallengeRepository_List_filtersByKind(t *testing.T) {
 	assert.Equal(t, 1, page.Total)
 }
 
-func TestChallengeRepository_ListTopics_leavesOutCanonicalInterviews(t *testing.T) {
+func TestChallengeRepository_ListTopics_leavesOutInterviews(t *testing.T) {
+	// Given a practice, an interview made from a session and a canonical interview
 	repo, _ := newTestChallengeRepository(t)
 	ctx := context.Background()
-	require.NoError(t, repo.Create(ctx, newTestChallenge("plain")))
+	practice := newTestChallenge("practice")
+	practice.Kind = exercise.ChallengeKindPractice
+	sessionInterview := newTestChallenge("session-interview")
+	sessionInterview.Topic = "sharding"
+	require.NoError(t, repo.Create(ctx, practice))
+	require.NoError(t, repo.Create(ctx, sessionInterview))
 	require.NoError(t, repo.Create(ctx, newTestCanonicalChallenge("canonical", "url-shortener", exercise.DifficultyBeginner)))
 
+	// When listing the topics
 	topics, err := repo.ListTopics(ctx)
 
+	// Then only the practice's topic is offered
 	require.NoError(t, err)
 	assert.Equal(t, []string{"caching"}, topics)
 }
