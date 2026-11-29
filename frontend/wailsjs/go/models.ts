@@ -458,6 +458,18 @@ export namespace desktop {
 		    return a;
 		}
 	}
+	export class CanonicalProblemRefDTO {
+	    id: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new CanonicalProblemRefDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	    }
+	}
 	export class CatalogFilterDTO {
 	    query: string;
 	    status: string;
@@ -653,6 +665,20 @@ export namespace desktop {
 	    }
 	}
 	
+	export class DeletionImpactDTO {
+	    challenges: number;
+	    attempts: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DeletionImpactDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.challenges = source["challenges"];
+	        this.attempts = source["attempts"];
+	    }
+	}
 	
 	
 	
@@ -1659,6 +1685,34 @@ export namespace desktop {
 	        this.attemptCount = source["attemptCount"];
 	        this.latestScore = source["latestScore"];
 	        this.messageId = source["messageId"];
+	    }
+	}
+	export class RegisterCanonicalProblemInputDTO {
+	    nameEn: string;
+	    namePt: string;
+	    summaryEn: string;
+	    summaryPt: string;
+	    level: string;
+	    core: string[];
+	    scaleBeginner: string;
+	    scaleIntermediate: string;
+	    scaleAdvanced: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RegisterCanonicalProblemInputDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nameEn = source["nameEn"];
+	        this.namePt = source["namePt"];
+	        this.summaryEn = source["summaryEn"];
+	        this.summaryPt = source["summaryPt"];
+	        this.level = source["level"];
+	        this.core = source["core"];
+	        this.scaleBeginner = source["scaleBeginner"];
+	        this.scaleIntermediate = source["scaleIntermediate"];
+	        this.scaleAdvanced = source["scaleAdvanced"];
 	    }
 	}
 	

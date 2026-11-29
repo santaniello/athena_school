@@ -14,7 +14,8 @@ Deletes: every study session and message, every folder except the seeded
 `default` one, and every knowledge-domain row (items, chunks, evidence,
 reconciliation proposals, ingested-file dedup records), every
 Architecture Lab row (challenges, rubrics, attempts, submissions,
-evaluations, hints, defense turns, session links and pending offers),
+evaluations, hints, defense turns, session links and pending offers) and
+the registered canonical problems (`canonical_problems`, spec 7.4),
 plus the in-memory vector index built from them. The Lab tables do not
 cascade, so the reset deletes them explicitly, children first.
 

@@ -26,6 +26,8 @@ func TestReset_clearsEveryArchitectureLabAndQuizTable(t *testing.T) {
 		INSERT INTO challenges (id, type, title, scenario, functional_requirements, non_functional_requirements,
 			constraints, objectives, difficulty, topic, source_session_id, origin, created_at, updated_at)
 			VALUES ('challenge-1', 'ARCHITECTURE', 'Cache', 's', '[]', '[]', '[]', '[]', 'ADVANCED', 'caching', 'session-1', 'AI', 'now', 'now');
+		INSERT INTO canonical_problems (id, name_en, name_pt, summary_en, summary_pt, level, core, scale, created_at)
+			VALUES ('problem-1', 'n', 'n', 's', 's', 'BEGINNER', '[]', '{}', 'now');
 		INSERT INTO rubric_versions (id, challenge_id, version, base_version, created_at) VALUES ('rv-1', 'challenge-1', 1, 'v1', 'now');
 		INSERT INTO rubric_criteria (id, rubric_version_id, position, key, name, description, weight, source, mandatory, levels)
 			VALUES ('crit-1', 'rv-1', 1, 'k', 'n', 'd', 100, 'BASE', 1, '[]');
@@ -61,7 +63,7 @@ func TestReset_clearsEveryArchitectureLabAndQuizTable(t *testing.T) {
 
 	// Then every Architecture Lab table is empty
 	for _, table := range []string{
-		"challenges", "rubric_versions", "rubric_criteria", "session_exercises", "challenge_attempts",
+		"canonical_problems", "challenges", "rubric_versions", "rubric_criteria", "session_exercises", "challenge_attempts",
 		"submissions", "evaluations", "criterion_results", "attempt_hints", "defense_turns", "exercise_offers", "quiz_offers",
 		"quizzes", "quiz_questions", "quiz_attempts", "quiz_answers", "mind_maps", "mind_map_offers",
 		"topic_insights", "folder_insights",

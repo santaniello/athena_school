@@ -20,9 +20,30 @@ func canonicalOutput() map[string]any {
 	return output
 }
 
+func urlShortenerProblem() domainexercise.CanonicalProblem {
+	return domainexercise.CanonicalProblem{
+		ID:      "url-shortener",
+		Name:    domainexercise.LocalizedName{EN: "URL shortener", PT: "Encurtador de URL"},
+		Summary: domainexercise.LocalizedName{EN: "Short links.", PT: "Links curtos."},
+		Level:   domainexercise.DifficultyBeginner,
+		Core:    []string{"Create a short URL", "Redirect it"},
+		Scale: map[domainexercise.Difficulty]string{
+			domainexercise.DifficultyBeginner:     "10 million URLs",
+			domainexercise.DifficultyIntermediate: "1 billion URLs",
+			domainexercise.DifficultyAdvanced:     "1 billion URLs in several regions",
+		},
+	}
+}
+
+// expectProblem makes the repository know the URL shortener, however many
+// times the generation and the challenge creation look it up.
+func (f *generationFixture) expectProblem(ctx context.Context) {
+	f.problems.EXPECT().Find(ctx, "url-shortener").Return(urlShortenerProblem(), nil)
+	f.problems.EXPECT().Find(insideTx(), "url-shortener").Return(urlShortenerProblem(), nil).Maybe()
+}
+
 func (f *generationFixture) expectCanonicalChat(ctx context.Context, difficulty domainexercise.Difficulty, content string, err error) {
-	problem, findErr := domainexercise.FindCanonicalProblem("url-shortener")
-	require.NoError(f.t, findErr)
+	problem := urlShortenerProblem()
 	f.llm.EXPECT().Chat(ctx, domainllm.ChatRequest{
 		Task:     domainllm.TaskArchitectureLab,
 		Messages: buildCanonicalPrompt(problem, difficulty, testProfile),
@@ -80,6 +101,7 @@ func TestGenerationService_GenerateCanonical_generatesAndSavesWithTheTitleFromCo
 	// Given no challenge yet for the problem and difficulty, and a model that even writes a title of its own
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.expectProblem(ctx)
 	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, domainexercise.ErrChallengeNotFound).Once()
 	f.profiles.EXPECT().ReadProfile(ctx).Return(testProfile, nil)
 	output := canonicalOutput()
@@ -112,6 +134,7 @@ func TestGenerationService_GenerateCanonical_reusesTheStoredChallengeWithNoModel
 	// Given a challenge already stored for the problem and difficulty
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.expectProblem(ctx)
 	stored := expectedCanonicalChallenge()
 	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(stored, nil)
 
@@ -123,20 +146,28 @@ func TestGenerationService_GenerateCanonical_reusesTheStoredChallengeWithNoModel
 	assert.Equal(t, stored, got)
 }
 
-func TestGenerationService_GenerateCanonical_refusesAnUnknownProblemOrDifficultyBeforeAnyRead(t *testing.T) {
+func TestGenerationService_GenerateCanonical_refusesAnUnknownDifficultyBeforeAnyRead(t *testing.T) {
+	f := newGenerationFixture(t)
+
+	_, err := f.service.GenerateCanonical(context.Background(), "url-shortener", domainexercise.Difficulty("EXPERT"))
+
+	assert.ErrorIs(t, err, domainexercise.ErrDifficultyInvalid)
+}
+
+func TestGenerationService_GenerateCanonical_refusesAnUnknownProblem(t *testing.T) {
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.problems.EXPECT().Find(ctx, "nope").Return(domainexercise.CanonicalProblem{}, domainexercise.ErrCanonicalProblemNotFound)
 
-	_, unknownProblem := f.service.GenerateCanonical(ctx, "nope", domainexercise.DifficultyIntermediate)
-	_, unknownDifficulty := f.service.GenerateCanonical(ctx, "url-shortener", domainexercise.Difficulty("EXPERT"))
+	_, err := f.service.GenerateCanonical(ctx, "nope", domainexercise.DifficultyIntermediate)
 
-	assert.ErrorIs(t, unknownProblem, domainexercise.ErrCanonicalProblemNotFound)
-	assert.ErrorIs(t, unknownDifficulty, domainexercise.ErrDifficultyInvalid)
+	assert.ErrorIs(t, err, domainexercise.ErrCanonicalProblemNotFound)
 }
 
 func TestGenerationService_GenerateCanonical_failsWhenTheLookupFails(t *testing.T) {
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.expectProblem(ctx)
 	lookupFailure := errors.New("database is locked")
 	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, lookupFailure)
 
@@ -148,6 +179,7 @@ func TestGenerationService_GenerateCanonical_failsWhenTheLookupFails(t *testing.
 func TestGenerationService_GenerateCanonical_failsWhenTheProfileCannotBeRead(t *testing.T) {
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.expectProblem(ctx)
 	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, domainexercise.ErrChallengeNotFound)
 	profileFailure := errors.New("no profile")
 	f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{}, profileFailure)
@@ -163,6 +195,7 @@ func TestGenerationService_GenerateCanonical_storesNothingWhenTheModelFails(t *t
 			// Given a model call that fails
 			f := newGenerationFixture(t)
 			ctx := context.Background()
+			f.expectProblem(ctx)
 			f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, domainexercise.ErrChallengeNotFound)
 			f.profiles.EXPECT().ReadProfile(ctx).Return(testProfile, nil)
 			f.expectCanonicalChat(ctx, domainexercise.DifficultyIntermediate, "", failure)
@@ -179,6 +212,7 @@ func TestGenerationService_GenerateCanonical_storesNothingWhenTheModelFails(t *t
 func TestGenerationService_GenerateCanonical_storesNothingWhenTheOutputIsInvalid(t *testing.T) {
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.expectProblem(ctx)
 	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, domainexercise.ErrChallengeNotFound)
 	f.profiles.EXPECT().ReadProfile(ctx).Return(testProfile, nil)
 	f.expectCanonicalChat(ctx, domainexercise.DifficultyIntermediate, "I cannot do that.", nil)
@@ -191,6 +225,7 @@ func TestGenerationService_GenerateCanonical_storesNothingWhenTheOutputIsInvalid
 func TestGenerationService_GenerateCanonical_returnsTheErrorWhenTheRubricCannotBeSaved(t *testing.T) {
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.expectProblem(ctx)
 	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, domainexercise.ErrChallengeNotFound)
 	f.profiles.EXPECT().ReadProfile(ctx).Return(testProfile, nil)
 	f.expectCanonicalChat(ctx, domainexercise.DifficultyIntermediate, encode(t, canonicalOutput()), nil)
@@ -211,6 +246,7 @@ func TestGenerationService_GenerateCanonical_returnsTheWinnerWhenAnotherGenerati
 	// Given two generations racing: the index refuses this one's challenge
 	f := newGenerationFixture(t)
 	ctx := context.Background()
+	f.expectProblem(ctx)
 	winner := expectedCanonicalChallenge()
 	winner.ID = "other"
 	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, domainexercise.ErrChallengeNotFound).Once()
@@ -226,4 +262,22 @@ func TestGenerationService_GenerateCanonical_returnsTheWinnerWhenAnotherGenerati
 	// Then the challenge that won the race is returned: one per problem and difficulty
 	require.NoError(t, err)
 	assert.Equal(t, winner, got)
+}
+
+func TestGenerationService_GenerateCanonical_storesNothingWhenTheProblemIsDeletedDuringTheGeneration(t *testing.T) {
+	// Given a problem deleted while the model was writing: it exists at the first lookup and is gone inside the save transaction
+	f := newGenerationFixture(t)
+	ctx := context.Background()
+	f.problems.EXPECT().Find(ctx, "url-shortener").Return(urlShortenerProblem(), nil)
+	f.problems.EXPECT().Find(insideTx(), "url-shortener").Return(domainexercise.CanonicalProblem{}, domainexercise.ErrCanonicalProblemNotFound)
+	f.challenges.EXPECT().FindCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate).Return(domainexercise.Challenge{}, domainexercise.ErrChallengeNotFound)
+	f.profiles.EXPECT().ReadProfile(ctx).Return(testProfile, nil)
+	f.expectCanonicalChat(ctx, domainexercise.DifficultyIntermediate, encode(t, canonicalOutput()), nil)
+	f.runTx(ctx)
+
+	// When generating
+	_, err := f.service.GenerateCanonical(ctx, "url-shortener", domainexercise.DifficultyIntermediate)
+
+	// Then no orphan challenge or rubric is written (strict mocks)
+	assert.ErrorIs(t, err, domainexercise.ErrCanonicalProblemNotFound)
 }

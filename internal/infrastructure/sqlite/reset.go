@@ -70,6 +70,7 @@ func (r *Resetter) Reset(ctx context.Context) error {
 		{`DELETE FROM rubric_criteria`, nil},
 		{`DELETE FROM rubric_versions`, nil},
 		{`DELETE FROM challenges`, nil},
+		{`DELETE FROM canonical_problems`, nil},
 		{`DELETE FROM sessions`, nil},
 		{`DELETE FROM folders`, nil},
 		{`DELETE FROM knowledge_items`, nil},

@@ -285,3 +285,22 @@ type OfferRepository interface {
 	// Delete removes the offer. An unknown id is not an error.
 	Delete(ctx context.Context, id string) error
 }
+
+// CanonicalProblemRepository persists the canonical problems the user
+// registered.
+type CanonicalProblemRepository interface {
+	// Create returns ErrCanonicalProblemNameTaken when either name matches,
+	// ignoring case and surrounding spaces, a name of an existing problem.
+	Create(ctx context.Context, problem CanonicalProblem) error
+	// List returns every problem, oldest first.
+	List(ctx context.Context) ([]CanonicalProblem, error)
+	// Find returns the problem, or ErrCanonicalProblemNotFound.
+	Find(ctx context.Context, id string) (CanonicalProblem, error)
+	// DeletionImpact counts what Delete would remove with the problem, or
+	// returns ErrCanonicalProblemNotFound.
+	DeletionImpact(ctx context.Context, id string) (DeletionImpact, error)
+	// Delete removes, in one transaction, the problem with its challenges,
+	// their rubrics and every attempt of them. It returns
+	// ErrCanonicalProblemNotFound for an unknown id.
+	Delete(ctx context.Context, id string) error
+}

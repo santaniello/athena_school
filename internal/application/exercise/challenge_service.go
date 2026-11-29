@@ -16,15 +16,17 @@ import (
 type ChallengeService struct {
 	challenges domainexercise.ChallengeRepository
 	sessions   SessionTopicReader
+	problems   domainexercise.CanonicalProblemRepository
 	now        func() time.Time
 	newID      func() string
 }
 
 // NewChallengeService creates a ChallengeService backed by the given ports.
-func NewChallengeService(challenges domainexercise.ChallengeRepository, sessions SessionTopicReader) *ChallengeService {
+func NewChallengeService(challenges domainexercise.ChallengeRepository, sessions SessionTopicReader, problems domainexercise.CanonicalProblemRepository) *ChallengeService {
 	return &ChallengeService{
 		challenges: challenges,
 		sessions:   sessions,
+		problems:   problems,
 		now:        func() time.Time { return time.Now().UTC() },
 		newID:      uuid.NewString,
 	}
@@ -79,7 +81,7 @@ func (s *ChallengeService) Create(ctx context.Context, input CreateChallengeInpu
 // challenge of that difficulty; and persists nothing when the input is invalid.
 func (s *ChallengeService) CreateCanonical(ctx context.Context, input CreateChallengeInput) (domainexercise.Challenge, error) {
 	input.CanonicalProblemID = strings.TrimSpace(input.CanonicalProblemID)
-	if _, err := domainexercise.FindCanonicalProblem(input.CanonicalProblemID); err != nil {
+	if _, err := s.problems.Find(ctx, input.CanonicalProblemID); err != nil {
 		return domainexercise.Challenge{}, fmt.Errorf("exercise: invalid canonical challenge: %w", err)
 	}
 	input.Kind = domainexercise.ChallengeKindInterview

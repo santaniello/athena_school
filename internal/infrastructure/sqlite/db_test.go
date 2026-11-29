@@ -1115,3 +1115,55 @@ func TestOpen_addsADisplayNameColumnToConceptsOfADatabaseFromBeforeSpec52(t *tes
 	require.NoError(t, third.QueryRow(`SELECT display_name FROM session_concepts WHERE name = 'cache'`).Scan(&display))
 	assert.Equal(t, "", display)
 }
+
+func TestOpen_dropsTheInterviewsOfTheRemovedBuiltInProblemsOnce(t *testing.T) {
+	// Given a database from before spec 7.4: a canonical interview with its rubric and attempt, and a practice challenge
+	path := filepath.Join(t.TempDir(), "athena.db")
+	first, err := Open(path)
+	require.NoError(t, err)
+	_, err = first.Exec(`DROP TABLE canonical_problems`)
+	require.NoError(t, err)
+	_, err = first.Exec(`
+		INSERT INTO challenges (id, type, title, scenario, functional_requirements, non_functional_requirements,
+			constraints, objectives, difficulty, topic, origin, canonical_problem_id, created_at, updated_at)
+			VALUES ('interview', 'ARCHITECTURE', 't', 's', '[]', '[]', '[]', '[]', 'BEGINNER', 'x', 'AI', 'url-shortener', 'now', 'now');
+		INSERT INTO challenges (id, type, title, scenario, functional_requirements, non_functional_requirements,
+			constraints, objectives, difficulty, topic, origin, created_at, updated_at)
+			VALUES ('practice', 'ARCHITECTURE', 't', 's', '[]', '[]', '[]', '[]', 'BEGINNER', 'x', 'AI', 'now', 'now');
+		INSERT INTO rubric_versions (id, challenge_id, version, base_version, created_at) VALUES ('rv-i', 'interview', 1, 'v1', 'now');
+		INSERT INTO rubric_versions (id, challenge_id, version, base_version, created_at) VALUES ('rv-p', 'practice', 1, 'v1', 'now');
+		INSERT INTO rubric_criteria (id, rubric_version_id, position, key, name, description, weight, source, mandatory, levels)
+			VALUES ('crit-i', 'rv-i', 1, 'k', 'n', 'd', 100, 'BASE', 1, '[]');
+		INSERT INTO challenge_attempts (id, challenge_id, rubric_version_id, state, started_at, deadline)
+			VALUES ('attempt-i', 'interview', 'rv-i', 'FINISHED', 'now', 'later');
+		INSERT INTO evaluations (id, attempt_id, kind, model, score, summary, strengths, gaps, recommendations, created_at)
+			VALUES ('eval-i', 'attempt-i', 'DIAGRAM', 'm', 3, 's', '[]', '[]', '[]', 'now');
+		INSERT INTO criterion_results (evaluation_id, criterion_id, level, justification, evidence, insufficient_evidence)
+			VALUES ('eval-i', 'crit-i', 0, 'j', 'e', 0);`)
+	require.NoError(t, err)
+	require.NoError(t, first.Close())
+
+	// When opening it
+	second, err := Open(path)
+	require.NoError(t, err)
+
+	// Then the interview goes with its rubric and attempts, the practice challenge stays and the table exists
+	assert.Equal(t, 1, countTableRows(t, second, "challenges"))
+	assert.Equal(t, 1, countTableRows(t, second, "rubric_versions"))
+	assert.Equal(t, 0, countTableRows(t, second, "rubric_criteria"))
+	assert.Equal(t, 0, countTableRows(t, second, "challenge_attempts"))
+	assert.Equal(t, 0, countTableRows(t, second, "evaluations"))
+	assert.Equal(t, 0, countTableRows(t, second, "criterion_results"))
+	assert.Equal(t, 0, countTableRows(t, second, "canonical_problems"))
+
+	// And opening it again does not touch what is generated for a registered problem afterwards
+	_, err = second.Exec(`INSERT INTO canonical_problems (id, name_en, name_pt, summary_en, summary_pt, level, core, scale, created_at)
+		VALUES ('p1', 'n', 'n', 's', 's', 'BEGINNER', '[]', '{}', 'now')`)
+	require.NoError(t, err)
+	seedCanonicalLab(t, second, "p1", true)
+	require.NoError(t, second.Close())
+	third, err := Open(path)
+	require.NoError(t, err)
+	defer func() { _ = third.Close() }()
+	assert.Equal(t, 2, countTableRows(t, third, "challenges"))
+}

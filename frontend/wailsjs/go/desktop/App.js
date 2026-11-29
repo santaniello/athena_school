@@ -30,6 +30,10 @@ export function CancelQuizGeneration() {
   return window['go']['desktop']['App']['CancelQuizGeneration']();
 }
 
+export function CanonicalProblemDeletionImpact(arg1) {
+  return window['go']['desktop']['App']['CanonicalProblemDeletionImpact'](arg1);
+}
+
 export function CompactStudySession(arg1) {
   return window['go']['desktop']['App']['CompactStudySession'](arg1);
 }
@@ -56,6 +60,10 @@ export function DeclineOffer(arg1) {
 
 export function DeclineQuizOffer(arg1) {
   return window['go']['desktop']['App']['DeclineQuizOffer'](arg1);
+}
+
+export function DeleteCanonicalProblem(arg1) {
+  return window['go']['desktop']['App']['DeleteCanonicalProblem'](arg1);
 }
 
 export function DeleteFolder(arg1) {
@@ -308,6 +316,10 @@ export function PreviewLinkImport(arg1, arg2) {
 
 export function RegenerateMindMap(arg1) {
   return window['go']['desktop']['App']['RegenerateMindMap'](arg1);
+}
+
+export function RegisterCanonicalProblem(arg1) {
+  return window['go']['desktop']['App']['RegisterCanonicalProblem'](arg1);
 }
 
 export function RemoveSessionSource(arg1, arg2) {

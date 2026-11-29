@@ -17,6 +17,9 @@ import {
   ListAttemptHistory,
   ListCanonicalHistory,
   ListCanonicalProblems,
+  RegisterCanonicalProblem,
+  CanonicalProblemDeletionImpact,
+  DeleteCanonicalProblem,
   ListChallengeCatalog,
   ListChallengeTopics,
   ListHints,
@@ -73,6 +76,10 @@ import {
   listAttemptHistory,
   listCanonicalHistory,
   listCanonicalProblems,
+  registerCanonicalProblem,
+  canonicalProblemDeletionImpact,
+  deleteCanonicalProblem,
+  exerciseErrorField,
   listChallengeCatalog,
   listChallengeTopics,
   listHints,
@@ -87,6 +94,9 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   GenerateCanonicalChallenge: vi.fn(),
   ListCanonicalHistory: vi.fn(),
   ListCanonicalProblems: vi.fn(),
+  RegisterCanonicalProblem: vi.fn(),
+  CanonicalProblemDeletionImpact: vi.fn(),
+  DeleteCanonicalProblem: vi.fn(),
   DeclineOffer: vi.fn(),
   GetPendingOffer: vi.fn(),
   ListSessionExercises: vi.fn(),
@@ -243,6 +253,55 @@ describe('exercise bindings', () => {
     expect(generatedCount(problems[0])).toBe(1)
     expect(difficultyStateLabel(problems[0].difficulties[0])).toBe('Completed')
     expect(difficultyStateLabel(problems[0].difficulties[1])).toBe('Not generated')
+  })
+
+  it('registers a canonical problem and returns its id', async () => {
+    vi.mocked(RegisterCanonicalProblem).mockResolvedValueOnce({ id: 'p1' })
+    const input = {
+      nameEn: 'URL shortener',
+      namePt: 'Encurtador de URL',
+      summaryEn: 'Short links.',
+      summaryPt: 'Links curtos.',
+      level: 'BEGINNER' as const,
+      core: ['Create', 'Redirect'],
+      scaleBeginner: 'small',
+      scaleIntermediate: 'medium',
+      scaleAdvanced: 'large',
+    }
+
+    const id = await registerCanonicalProblem(input)
+
+    expect(RegisterCanonicalProblem).toHaveBeenCalledWith(input)
+    expect(id).toBe('p1')
+  })
+
+  it('reads what deleting a problem removes and deletes it', async () => {
+    vi.mocked(CanonicalProblemDeletionImpact).mockResolvedValueOnce({ challenges: 2, attempts: 4 })
+    vi.mocked(DeleteCanonicalProblem).mockResolvedValueOnce()
+
+    const impact = await canonicalProblemDeletionImpact('p1')
+    await deleteCanonicalProblem('p1')
+
+    expect(CanonicalProblemDeletionImpact).toHaveBeenCalledWith('p1')
+    expect(impact).toEqual({ challenges: 2, attempts: 4 })
+    expect(DeleteCanonicalProblem).toHaveBeenCalledWith('p1')
+  })
+
+  it('reads the field of a coded error', () => {
+    const coded = new Error('{"code":"invalid_canonical_problem","message":"m","field":"core"}')
+
+    expect(exerciseErrorField(coded)).toBe('core')
+    expect(exerciseErrorField(new Error('{"code":"internal","message":"m"}'))).toBe('')
+    expect(exerciseErrorField(new Error('not json'))).toBe('')
+    expect(exerciseErrorField('{"code":"x","field":3}')).toBe('')
+  })
+
+  it('explains the canonical problem errors', () => {
+    const message = (code: string) => exerciseErrorMessage(new Error(`{"code":"${code}"}`))
+
+    expect(message('canonical_problem_name_taken')).toMatch(/already/i)
+    expect(message('canonical_problem_generating')).toMatch(/generated/i)
+    expect(message('canonical_problem_not_found')).toMatch(/no longer/i)
   })
 
   it('gets the canonical challenge of a problem and difficulty', async () => {

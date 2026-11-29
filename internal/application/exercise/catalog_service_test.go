@@ -20,6 +20,7 @@ type catalogFixture struct {
 	challenges *domainmocks.MockChallengeRepository
 	records    *domainmocks.MockAttemptRecordRepository
 	profiles   *exercisemocks.MockProfileReader
+	problems   *domainmocks.MockCanonicalProblemRepository
 }
 
 func newCatalogFixture(t *testing.T) *catalogFixture {
@@ -28,8 +29,9 @@ func newCatalogFixture(t *testing.T) *catalogFixture {
 		challenges: domainmocks.NewMockChallengeRepository(t),
 		records:    domainmocks.NewMockAttemptRecordRepository(t),
 		profiles:   exercisemocks.NewMockProfileReader(t),
+		problems:   domainmocks.NewMockCanonicalProblemRepository(t),
 	}
-	f.service = NewCatalogService(f.challenges, f.records, f.profiles)
+	f.service = NewCatalogService(f.challenges, f.records, f.profiles, f.problems)
 	return f
 }
 
@@ -355,23 +357,51 @@ func TestCatalogService_ListCatalog_filtersByKindInScopeAndSearch(t *testing.T) 
 	require.Len(t, catalog.Items, 1)
 }
 
-func TestCatalogService_ListCanonicalProblems_listsEverySixProblemsInOrderWithNoChallengeGenerated(t *testing.T) {
-	// Given a fresh install: no canonical challenge exists and the profile is Portuguese
+func registeredProblem(id, nameEN, namePT string, level domainexercise.Difficulty) domainexercise.CanonicalProblem {
+	return domainexercise.CanonicalProblem{
+		ID: id, Name: domainexercise.LocalizedName{EN: nameEN, PT: namePT},
+		Summary: domainexercise.LocalizedName{EN: nameEN + " summary", PT: namePT + " resumo"}, Level: level,
+	}
+}
+
+func TestCatalogService_ListCanonicalProblems_listsNothingWhenNoProblemIsRegistered(t *testing.T) {
+	// Given a fresh install: no problem is registered
 	f := newCatalogFixture(t)
 	ctx := context.Background()
 	f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{Language: "pt"}, nil)
 	f.challenges.EXPECT().ListCanonical(ctx).Return(nil, nil)
+	f.problems.EXPECT().List(ctx).Return(nil, nil)
+
+	// When listing the problems
+	items, err := f.service.ListCanonicalProblems(ctx)
+
+	// Then the list is empty
+	require.NoError(t, err)
+	assert.Empty(t, items)
+}
+
+func TestCatalogService_ListCanonicalProblems_sortsByTheNameInTheProfileLanguageWithNoChallengeGenerated(t *testing.T) {
+	// Given three problems whose English and Portuguese orders differ, and a Portuguese profile
+	f := newCatalogFixture(t)
+	ctx := context.Background()
+	f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{Language: "pt"}, nil)
+	f.challenges.EXPECT().ListCanonical(ctx).Return(nil, nil)
+	f.problems.EXPECT().List(ctx).Return([]domainexercise.CanonicalProblem{
+		registeredProblem("p-a", "Alpha", "Zebra", domainexercise.DifficultyAdvanced),
+		registeredProblem("p-b", "Bravo", "alfa", domainexercise.DifficultyBeginner),
+		registeredProblem("p-c", "Charlie", "Médio", domainexercise.DifficultyIntermediate),
+	}, nil)
 
 	// When listing the problems (no attempt read is needed: strict mocks)
 	items, err := f.service.ListCanonicalProblems(ctx)
 
-	// Then all six come in order, named in the assistant language, with nothing generated
+	// Then they are sorted by the Portuguese name, ignoring case, and nothing is generated
 	require.NoError(t, err)
-	require.Len(t, items, 6)
-	assert.Equal(t, "url-shortener", items[0].ID)
+	require.Len(t, items, 3)
+	assert.Equal(t, []string{"p-b", "p-c", "p-a"}, []string{items[0].ID, items[1].ID, items[2].ID})
+	assert.Equal(t, "alfa", items[0].Name)
+	assert.Equal(t, "alfa resumo", items[0].Summary)
 	assert.Equal(t, domainexercise.DifficultyBeginner, items[0].Level)
-	assert.Equal(t, "Encurtador de URL", items[0].Name)
-	assert.Equal(t, "Encurte URLs longas e redirecione os links curtos.", items[0].Summary)
 	assert.Equal(t, 0, items[0].Attempts)
 	assert.False(t, items[0].HasHistory)
 	assert.Equal(t, []DifficultyState{
@@ -379,6 +409,23 @@ func TestCatalogService_ListCanonicalProblems_listsEverySixProblemsInOrderWithNo
 		{Difficulty: domainexercise.DifficultyIntermediate},
 		{Difficulty: domainexercise.DifficultyAdvanced},
 	}, items[0].Difficulties)
+}
+
+func TestCatalogService_ListCanonicalProblems_sortsEnglishAndKeepsRegistrationOrderOnATie(t *testing.T) {
+	f := newCatalogFixture(t)
+	ctx := context.Background()
+	f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{Language: "en"}, nil)
+	f.challenges.EXPECT().ListCanonical(ctx).Return(nil, nil)
+	f.problems.EXPECT().List(ctx).Return([]domainexercise.CanonicalProblem{
+		registeredProblem("p-z", "zeta", "A", domainexercise.DifficultyBeginner),
+		registeredProblem("p-1", "Alpha", "B", domainexercise.DifficultyBeginner),
+		registeredProblem("p-2", "alpha", "C", domainexercise.DifficultyBeginner),
+	}, nil)
+
+	items, err := f.service.ListCanonicalProblems(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p-1", "p-2", "p-z"}, []string{items[0].ID, items[1].ID, items[2].ID})
 }
 
 func TestCatalogService_ListCanonicalProblems_derivesTheStatusAndCountsOfEachDifficulty(t *testing.T) {
@@ -392,13 +439,17 @@ func TestCatalogService_ListCanonicalProblems_derivesTheStatusAndCountsOfEachDif
 	f.records.EXPECT().ListByChallenges(ctx, []string{"c-b", "c-a"}).Return(map[string][]domainexercise.AttemptRecord{
 		"c-b": {recordIn(domainexercise.AttemptInProgress), passedRecord(88)},
 	}, nil)
+	f.problems.EXPECT().List(ctx).Return([]domainexercise.CanonicalProblem{
+		registeredProblem("rate-limiter", "Rate limiter", "Limitador", domainexercise.DifficultyIntermediate),
+		registeredProblem("url-shortener", "URL shortener", "Encurtador", domainexercise.DifficultyBeginner),
+	}, nil)
 
 	// When listing the problems
 	items, err := f.service.ListCanonicalProblems(ctx)
 
 	// Then the status is derived in the backend and the totals follow the attempts
 	require.NoError(t, err)
-	limiter := items[1]
+	limiter := items[0]
 	assert.Equal(t, "rate-limiter", limiter.ID)
 	assert.Equal(t, "Rate limiter", limiter.Name)
 	assert.Equal(t, 2, limiter.Attempts)
@@ -408,7 +459,7 @@ func TestCatalogService_ListCanonicalProblems_derivesTheStatusAndCountsOfEachDif
 		{Difficulty: domainexercise.DifficultyIntermediate},
 		{Difficulty: domainexercise.DifficultyAdvanced, Generated: true, ChallengeID: "c-a", Status: domainexercise.ProgressNotStarted},
 	}, limiter.Difficulties)
-	assert.False(t, items[0].HasHistory)
+	assert.False(t, items[1].HasHistory)
 }
 
 func TestCatalogService_ListCanonicalProblems_hasNoHistoryWhileEveryAttemptIsUnfinished(t *testing.T) {
@@ -418,6 +469,9 @@ func TestCatalogService_ListCanonicalProblems_hasNoHistoryWhileEveryAttemptIsUnf
 	f.challenges.EXPECT().ListCanonical(ctx).Return([]domainexercise.Challenge{canonicalChallenge("c1", "url-shortener", domainexercise.DifficultyBeginner)}, nil)
 	f.records.EXPECT().ListByChallenges(ctx, []string{"c1"}).Return(map[string][]domainexercise.AttemptRecord{
 		"c1": {recordIn(domainexercise.AttemptInProgress)},
+	}, nil)
+	f.problems.EXPECT().List(ctx).Return([]domainexercise.CanonicalProblem{
+		registeredProblem("url-shortener", "URL shortener", "Encurtador", domainexercise.DifficultyBeginner),
 	}, nil)
 
 	items, err := f.service.ListCanonicalProblems(ctx)
@@ -429,30 +483,41 @@ func TestCatalogService_ListCanonicalProblems_hasNoHistoryWhileEveryAttemptIsUnf
 
 func TestCatalogService_ListCanonicalProblems_failsWhenAReadFails(t *testing.T) {
 	boom := errors.New("boom")
+	ctx := context.Background()
 	t.Run("profile", func(t *testing.T) {
 		f := newCatalogFixture(t)
-		f.profiles.EXPECT().ReadProfile(context.Background()).Return(domainexercise.GenerationProfile{}, boom)
+		f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{}, boom)
 
-		_, err := f.service.ListCanonicalProblems(context.Background())
+		_, err := f.service.ListCanonicalProblems(ctx)
 
 		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("challenges", func(t *testing.T) {
 		f := newCatalogFixture(t)
-		f.profiles.EXPECT().ReadProfile(context.Background()).Return(domainexercise.GenerationProfile{}, nil)
-		f.challenges.EXPECT().ListCanonical(context.Background()).Return(nil, boom)
+		f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{}, nil)
+		f.challenges.EXPECT().ListCanonical(ctx).Return(nil, boom)
 
-		_, err := f.service.ListCanonicalProblems(context.Background())
+		_, err := f.service.ListCanonicalProblems(ctx)
 
 		assert.ErrorIs(t, err, boom)
 	})
 	t.Run("attempts", func(t *testing.T) {
 		f := newCatalogFixture(t)
-		f.profiles.EXPECT().ReadProfile(context.Background()).Return(domainexercise.GenerationProfile{}, nil)
-		f.challenges.EXPECT().ListCanonical(context.Background()).Return([]domainexercise.Challenge{canonicalChallenge("c1", "url-shortener", domainexercise.DifficultyBeginner)}, nil)
-		f.records.EXPECT().ListByChallenges(context.Background(), []string{"c1"}).Return(nil, boom)
+		f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{}, nil)
+		f.challenges.EXPECT().ListCanonical(ctx).Return([]domainexercise.Challenge{canonicalChallenge("c1", "url-shortener", domainexercise.DifficultyBeginner)}, nil)
+		f.records.EXPECT().ListByChallenges(ctx, []string{"c1"}).Return(nil, boom)
 
-		_, err := f.service.ListCanonicalProblems(context.Background())
+		_, err := f.service.ListCanonicalProblems(ctx)
+
+		assert.ErrorIs(t, err, boom)
+	})
+	t.Run("problems", func(t *testing.T) {
+		f := newCatalogFixture(t)
+		f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{}, nil)
+		f.challenges.EXPECT().ListCanonical(ctx).Return(nil, nil)
+		f.problems.EXPECT().List(ctx).Return(nil, boom)
+
+		_, err := f.service.ListCanonicalProblems(ctx)
 
 		assert.ErrorIs(t, err, boom)
 	})

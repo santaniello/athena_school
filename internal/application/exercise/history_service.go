@@ -69,6 +69,7 @@ type HistoryService struct {
 	evaluations domainexercise.EvaluationRepository
 	defense     domainexercise.DefenseRepository
 	hints       domainexercise.HintRepository
+	problems    domainexercise.CanonicalProblemRepository
 }
 
 // NewHistoryService creates a HistoryService backed by the given ports.
@@ -80,10 +81,11 @@ func NewHistoryService(
 	evaluations domainexercise.EvaluationRepository,
 	defense domainexercise.DefenseRepository,
 	hints domainexercise.HintRepository,
+	problems domainexercise.CanonicalProblemRepository,
 ) *HistoryService {
 	return &HistoryService{
 		challenges: challenges, rubrics: rubrics, attempts: attempts, submissions: submissions,
-		evaluations: evaluations, defense: defense, hints: hints,
+		evaluations: evaluations, defense: defense, hints: hints, problems: problems,
 	}
 }
 
@@ -135,7 +137,7 @@ type CanonicalHistoryItem struct {
 // canonical problem, newest first, each with its difficulty. It returns
 // domainexercise.ErrCanonicalProblemNotFound for an unknown problem.
 func (s *HistoryService) ListCanonicalHistory(ctx context.Context, problemID string) ([]CanonicalHistoryItem, error) {
-	if _, err := domainexercise.FindCanonicalProblem(problemID); err != nil {
+	if _, err := s.problems.Find(ctx, problemID); err != nil {
 		return nil, err
 	}
 	challenges, err := s.challenges.ListCanonical(ctx)

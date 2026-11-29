@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sort"
+	"strings"
 
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 )
@@ -16,12 +18,13 @@ type CatalogService struct {
 	challenges domainexercise.ChallengeRepository
 	records    domainexercise.AttemptRecordRepository
 	profiles   ProfileReader
+	problems   domainexercise.CanonicalProblemRepository
 }
 
 // NewCatalogService creates a CatalogService backed by the given ports. The
 // profile gives the language the canonical problems are named in.
-func NewCatalogService(challenges domainexercise.ChallengeRepository, records domainexercise.AttemptRecordRepository, profiles ProfileReader) *CatalogService {
-	return &CatalogService{challenges: challenges, records: records, profiles: profiles}
+func NewCatalogService(challenges domainexercise.ChallengeRepository, records domainexercise.AttemptRecordRepository, profiles ProfileReader, problems domainexercise.CanonicalProblemRepository) *CatalogService {
+	return &CatalogService{challenges: challenges, records: records, profiles: profiles, problems: problems}
 }
 
 // CatalogItem is one row of the catalog: what does not give the exam away,
@@ -224,7 +227,7 @@ var canonicalDifficulties = []domainexercise.Difficulty{
 	domainexercise.DifficultyBeginner, domainexercise.DifficultyIntermediate, domainexercise.DifficultyAdvanced,
 }
 
-// ListCanonicalProblems lists every canonical problem, in the list's order,
+// ListCanonicalProblems lists every registered canonical problem, sorted by its name in the profile's language,
 // with the state of each difficulty. It makes no model call and generates
 // nothing: a problem whose challenges do not exist yet is listed too. See
 // specs/phases/phase-07-improve-arch-lab/03-canonical-interviews.md.
@@ -241,7 +244,11 @@ func (s *CatalogService) ListCanonicalProblems(ctx context.Context) ([]Canonical
 	if err != nil {
 		return nil, err
 	}
-	problems := domainexercise.CanonicalProblems()
+	problems, err := s.problems.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("exercise: listing canonical problems: %w", err)
+	}
+	sortProblemsByName(problems, profile.Language)
 	items := make([]CanonicalProblemItem, len(problems))
 	for i, problem := range problems {
 		item := CanonicalProblemItem{ID: problem.ID, Name: problem.Name.For(profile.Language), Summary: problem.Summary.For(profile.Language), Level: problem.Level}
@@ -297,4 +304,12 @@ func canonicalDifficultyState(item *CanonicalProblemItem, difficulty domainexerc
 		return record.Attempt.State == domainexercise.AttemptFinished
 	})
 	return DifficultyState{Difficulty: difficulty, Generated: true, ChallengeID: challenge.ID, Status: entry.item.Status}, nil
+}
+
+// sortProblemsByName sorts the problems alphabetically by their name in the
+// language, ignoring case; ties keep their registration order.
+func sortProblemsByName(problems []domainexercise.CanonicalProblem, language string) {
+	sort.SliceStable(problems, func(i, j int) bool {
+		return strings.ToLower(problems[i].Name.For(language)) < strings.ToLower(problems[j].Name.For(language))
+	})
 }

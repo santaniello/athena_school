@@ -18,6 +18,7 @@ type GenerationService struct {
 	contexts   generationContextBuilder
 	llm        domainllm.Provider
 	challenges *ChallengeService
+	problems   domainexercise.CanonicalProblemRepository
 	rubrics    *RubricService
 	tx         Transactor
 	starters   StarterDiagramRenderer
@@ -35,12 +36,14 @@ func NewGenerationService(
 	challenges *ChallengeService,
 	rubrics *RubricService,
 	tx Transactor,
+	problems domainexercise.CanonicalProblemRepository,
 ) *GenerationService {
 	return &GenerationService{
 		sessions:   sessions,
 		contexts:   generationContextBuilder{summaries: summaries, profiles: profiles, notes: notes, titles: titles},
 		llm:        llm,
 		challenges: challenges,
+		problems:   problems,
 		rubrics:    rubrics,
 		tx:         tx,
 		starters:   starters,
@@ -122,18 +125,17 @@ func (s *GenerationService) save(ctx context.Context, generated generatedChallen
 // challenge is saved with its first rubric version in one transaction. The
 // title, topic and canonical id come from code, never from the model, and the
 // challenge has no source session. It returns
-// domainexercise.ErrCanonicalProblemNotFound for an unknown problem and
-// domainexercise.ErrDifficultyInvalid for an unknown difficulty, both before
-// any read. On failure nothing is stored. When two generations race, the
+// domainexercise.ErrDifficultyInvalid for an unknown difficulty, before any
+// read, and domainexercise.ErrCanonicalProblemNotFound for an unknown problem. On failure nothing is stored. When two generations race, the
 // unique index refuses the second and it returns the stored challenge. See
 // specs/phases/phase-07-improve-arch-lab/03-canonical-interviews.md.
 func (s *GenerationService) GenerateCanonical(ctx context.Context, problemID string, difficulty domainexercise.Difficulty) (domainexercise.Challenge, error) {
-	problem, err := domainexercise.FindCanonicalProblem(problemID)
-	if err != nil {
-		return domainexercise.Challenge{}, err
-	}
 	if domainexercise.DefaultTimeLimit(difficulty) == 0 {
 		return domainexercise.Challenge{}, domainexercise.ErrDifficultyInvalid
+	}
+	problem, err := s.problems.Find(ctx, problemID)
+	if err != nil {
+		return domainexercise.Challenge{}, err
 	}
 	existing, err := s.challenges.FindCanonical(ctx, problem.ID, difficulty)
 	if err == nil {

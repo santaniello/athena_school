@@ -30,6 +30,7 @@ type generationFixture struct {
 	rubrics    *domainmocks.MockRubricRepository
 	tx         *exercisemocks.MockTransactor
 	renderer   *exercisemocks.MockStarterDiagramRenderer
+	problems   *domainmocks.MockCanonicalProblemRepository
 }
 
 // txMarker is set on the context a fake transaction hands to its function, so a
@@ -49,15 +50,16 @@ func newGenerationFixture(t *testing.T) *generationFixture {
 		rubrics:    domainmocks.NewMockRubricRepository(t),
 		tx:         exercisemocks.NewMockTransactor(t),
 		renderer:   exercisemocks.NewMockStarterDiagramRenderer(t),
+		problems:   domainmocks.NewMockCanonicalProblemRepository(t),
 	}
-	challengeService := NewChallengeService(f.challenges, f.sessions)
+	challengeService := NewChallengeService(f.challenges, f.sessions, f.problems)
 	challengeService.now = func() time.Time { return fixedNow }
 	challengeService.newID = func() string { return "challenge-1" }
 	rubricService := NewRubricService(f.challenges, f.rubrics)
 	rubricService.now = func() time.Time { return fixedNow }
 	ids := 0
 	rubricService.newID = func() string { ids++; return fmt.Sprintf("id-%d", ids) }
-	f.service = NewGenerationService(f.sessions, f.summaries, f.profiles, f.notes, f.challenges, f.llm, f.renderer, challengeService, rubricService, f.tx)
+	f.service = NewGenerationService(f.sessions, f.summaries, f.profiles, f.notes, f.challenges, f.llm, f.renderer, challengeService, rubricService, f.tx, f.problems)
 	return f
 }
 
