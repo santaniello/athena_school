@@ -38,7 +38,9 @@ interview, so it ends up a concept question dressed as a product.
    | Depends on a session | yes | no |
    | Content | one focused scenario, lean rubric, no time limit, starter diagram | a classic system, full rubric, time limit by difficulty |
 
-2. **The problem list lives in code.** A `CanonicalProblem` is trusted data shipped with the app:
+2. **The problem list lives in code.** *Superseded by [7.4](04-registered-canonical-problems.md): the
+   problems are registered by the user and stored in the database.* A `CanonicalProblem` is trusted
+   data shipped with the app:
 
    ```go
    type CanonicalProblem struct {

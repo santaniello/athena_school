@@ -43,7 +43,7 @@ Payments         Paddle
 | [4](phase-04-tutor/) | Adaptive Tutor | One adaptive study tutor with a persisted pedagogical state | Phase 2 |
 | [5](phase-05-progress/) | Progress | Per-folder learning progress: each session is a topic, with quiz and lab results, evidence and insights | Phases 3, 4 |
 | [6](phase-06-logs/) | Logs | Centralized structured file logging (JSONL, rotation, retention, redaction) used by every module | Phase 5 |
-| [7](phase-07-improve-arch-lab/) | Improve Arch Lab | Architecture Lab per folder, higher-quality generated challenges, canonical session-free interviews | Phase 3 |
+| [7](phase-07-improve-arch-lab/) | Improve Arch Lab | Architecture Lab per folder, higher-quality generated challenges, canonical session-free interviews, registered canonical problems | Phase 3 |
 
 ---
 
@@ -201,6 +201,10 @@ classic system-design problems chosen from a fixed list, with no session involve
 | [01-arch-lab-per-folder.md](phase-07-improve-arch-lab/01-arch-lab-per-folder.md) | A per-folder **Enable Arch Lab** switch gates generating challenges from a session, in the catalog and in the chat; enforced in the backend |
 | [02-generation-quality.md](phase-07-improve-arch-lab/02-generation-quality.md) | Fixed 50/50 rubric shares with a per-criterion floor, a criteria cap by difficulty, solution-free statements and no repeated practice topics in a session |
 | [03-canonical-interviews.md](phase-07-improve-arch-lab/03-canonical-interviews.md) | Interview = a fixed list of classic problems, generated on first use, one per problem and difficulty; practice stays session-based |
+| [04-registered-canonical-problems.md](phase-07-improve-arch-lab/04-registered-canonical-problems.md) | Canonical problems become user data: register, list and delete on the Interview tab; immutable; delete cascades to challenges and attempts; reset wipes them |
+| [05-assisted-problem-registration.md](phase-07-improve-arch-lab/05-assisted-problem-registration.md) | *Draft:* fill the registration form from a name and an optional reference link, with a mandatory review |
+| [06-generate-on-registration.md](phase-07-improve-arch-lab/06-generate-on-registration.md) | *Draft:* generate the challenge at the problem's own level when it is saved; other levels stay lazy |
+| [07-problem-export-import.md](phase-07-improve-arch-lab/07-problem-export-import.md) | *Draft:* export and import the registered problems' definitions as a file |
 
 Deliberately left for a later phase, because they are one design of their own: a guided mode with
 steps, a clarifying-questions channel with an interviewer and learner-written non-functional
