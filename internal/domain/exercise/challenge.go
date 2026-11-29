@@ -44,6 +44,9 @@ var (
 	ErrChallengeKindInvalid = errors.New("challenge kind is invalid")
 	// ErrStarterDiagramNotAllowed is returned when an interview carries a starter diagram.
 	ErrStarterDiagramNotAllowed = errors.New("an interview challenge cannot have a starter diagram")
+	// ErrCanonicalProblemNotAllowed is returned when a practice carries a
+	// canonical problem id: only an interview is about a canonical problem.
+	ErrCanonicalProblemNotAllowed = errors.New("a practice challenge cannot have a canonical problem")
 	// ErrDifficultyInvalid is returned for an unknown difficulty.
 	ErrDifficultyInvalid = errors.New("challenge difficulty is invalid")
 	// ErrOriginInvalid is returned for an unknown origin.
@@ -122,10 +125,14 @@ type Challenge struct {
 	Objectives                []string
 	Difficulty                Difficulty
 	Topic                     string // snapshot of the source session's topic
-	SourceSessionID           string // "" once the session is deleted
-	Origin                    ChallengeOrigin
-	TimeLimitMinutes          int // exam length; copied into an attempt's Deadline. 0 means untimed (PRACTICE only)
-	DefenseQuestions          int // questions the tutor asks after the diagram evaluation, 3 to 5
+	SourceSessionID           string // "" once the session is deleted, and for a canonical interview
+	// CanonicalProblemID is the id of the CanonicalProblem an interview is
+	// about; empty for everything else. At most one challenge exists per
+	// problem and difficulty.
+	CanonicalProblemID string
+	Origin             ChallengeOrigin
+	TimeLimitMinutes   int // exam length; copied into an attempt's Deadline. 0 means untimed (PRACTICE only)
+	DefenseQuestions   int // questions the tutor asks after the diagram evaluation, 3 to 5
 	// StarterDiagram is the opaque diagram (mxGraphModel XML) a practice
 	// attempt starts from. Empty means a blank board, and an interview is
 	// always blank. See specs/phases/phase-03-architecture-lab/19-practice-starter-diagram.md.
@@ -163,6 +170,9 @@ func (c Challenge) Validate() error {
 	}
 	if c.Kind == ChallengeKindInterview && c.StarterDiagram != "" {
 		return ErrStarterDiagramNotAllowed
+	}
+	if c.Kind == ChallengeKindPractice && c.CanonicalProblemID != "" {
+		return ErrCanonicalProblemNotAllowed
 	}
 	if c.DefenseQuestions < MinDefenseQuestions || c.DefenseQuestions > MaxDefenseQuestions {
 		return ErrDefenseQuestionsInvalid

@@ -145,6 +145,20 @@ func TestChallenge_Validate_rejectsAStarterDiagramOnAnInterview(t *testing.T) {
 	assert.ErrorIs(t, err, ErrStarterDiagramNotAllowed)
 }
 
+func TestChallenge_Validate_rejectsACanonicalProblemOnAPractice(t *testing.T) {
+	// Given a practice challenge that names a canonical problem
+	challenge := validChallenge()
+	challenge.Kind = ChallengeKindPractice
+	challenge.TimeLimitMinutes = 0
+	challenge.CanonicalProblemID = "url-shortener"
+
+	// When validating it
+	err := challenge.Validate()
+
+	// Then it is refused, since only an interview is about a canonical problem
+	assert.ErrorIs(t, err, ErrCanonicalProblemNotAllowed)
+}
+
 func TestChallenge_Validate_rejectsAPracticeTimeOutOfRange(t *testing.T) {
 	for _, minutes := range []int{-1, MaxTimeLimitMinutes + 1} {
 		// Given a practice challenge with a limit that is neither 0 nor in range

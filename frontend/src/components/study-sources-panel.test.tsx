@@ -906,7 +906,9 @@ describe('StudySourcesPanel', () => {
         screen.getByText('The scheduler multiplexes M:N goroutines.', { exact: false }),
       ).toBeInTheDocument(),
     )
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    // The scroll runs in an effect after the commit, which can land after the
+    // text shows up on a loaded machine, so it is waited for too
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1))
 
     // When the exact same citation is clicked again — a fresh request object
     // with the identical itemId/chunkId (the document is already loaded, so
