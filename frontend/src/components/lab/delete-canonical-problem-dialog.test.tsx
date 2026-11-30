@@ -66,7 +66,7 @@ describe('DeleteCanonicalProblemDialog', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete' }))
 
-    await waitFor(() => expect(props.onDeleted).toHaveBeenCalled())
+    await waitFor(() => expect(props.onDeleted).toHaveBeenCalledWith('p1'))
     expect(deleteCanonicalProblem).toHaveBeenCalledWith('p1')
   })
 

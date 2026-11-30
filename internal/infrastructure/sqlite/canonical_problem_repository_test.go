@@ -117,6 +117,17 @@ func TestCanonicalProblemRepository_Create_comparesNamesBeyondASCII(t *testing.T
 	assert.ErrorIs(t, err, exercise.ErrCanonicalProblemNameTaken)
 }
 
+func TestCanonicalProblemRepository_Create_foldsCaseTheWayEqualFoldDoes(t *testing.T) {
+	repo, _ := newTestProblemRepository(t)
+	ctx := context.Background()
+	require.NoError(t, repo.Create(ctx, newTestProblem("p1", "Search", "Busca")))
+
+	// "ſ" (long s) is the same letter as "s" ignoring case
+	err := repo.Create(ctx, newTestProblem("p2", "ſearch", "Outra"))
+
+	assert.ErrorIs(t, err, exercise.ErrCanonicalProblemNameTaken)
+}
+
 func TestCanonicalProblemRepository_Create_acceptsAProblemWhoseTwoNamesAreEqual(t *testing.T) {
 	repo, _ := newTestProblemRepository(t)
 

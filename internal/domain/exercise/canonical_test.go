@@ -1,6 +1,7 @@
 package exercise
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -156,6 +157,14 @@ func TestNewCanonicalProblem_NamesTheFailingRule(t *testing.T) {
 func TestCanonicalProblemNameKey_IgnoresCaseAndSurroundingSpaces(t *testing.T) {
 	assert.Equal(t, CanonicalProblemNameKey("url shortener"), CanonicalProblemNameKey("  URL Shortener "))
 	assert.NotEqual(t, CanonicalProblemNameKey("a"), CanonicalProblemNameKey("b"))
+}
+
+func TestCanonicalProblemNameKey_FoldsLikeEqualFold(t *testing.T) {
+	// "ſ" (long s) and "K" (Kelvin sign) fold to "s" and "k" but strings.ToLower keeps them apart
+	for _, pair := range [][2]string{{"Search", "ſearch"}, {"Kafka", "\u212Aafka"}, {"straße", "STRASSE"}} {
+		same := strings.EqualFold(pair[0], pair[1])
+		assert.Equal(t, same, CanonicalProblemNameKey(pair[0]) == CanonicalProblemNameKey(pair[1]), pair)
+	}
 }
 
 func TestLocalizedName_For(t *testing.T) {

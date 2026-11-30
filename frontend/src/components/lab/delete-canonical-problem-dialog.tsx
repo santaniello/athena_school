@@ -22,7 +22,7 @@ interface DeleteCanonicalProblemDialogProps {
   problem: { id: string; name: string } | null
   onClose: () => void
   // The problem is gone: the screen reads the list again.
-  onDeleted: () => void
+  onDeleted: (id: string) => void
 }
 
 // Confirms the deletion of a problem and says what goes with it: its
@@ -66,7 +66,7 @@ function DeleteContent({
     setDeleting(true)
     try {
       await deleteCanonicalProblem(problem.id)
-      onDeleted()
+      onDeleted(problem.id)
     } catch (err) {
       setError(exerciseErrorMessage(err))
       setDeleting(false)

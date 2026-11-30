@@ -411,6 +411,26 @@ func TestCatalogService_ListCanonicalProblems_sortsByTheNameInTheProfileLanguage
 	}, items[0].Difficulties)
 }
 
+func TestCatalogService_ListCanonicalProblems_sortsAccentedPortugueseNamesWithTheLanguageCollation(t *testing.T) {
+	// Given a Portuguese profile and a name that starts with an accented letter
+	f := newCatalogFixture(t)
+	ctx := context.Background()
+	f.profiles.EXPECT().ReadProfile(ctx).Return(domainexercise.GenerationProfile{Language: "pt"}, nil)
+	f.challenges.EXPECT().ListCanonical(ctx).Return(nil, nil)
+	f.problems.EXPECT().List(ctx).Return([]domainexercise.CanonicalProblem{
+		registeredProblem("p-z", "Zebra", "Zebra", domainexercise.DifficultyBeginner),
+		registeredProblem("p-a", "Tree", "Árvore", domainexercise.DifficultyBeginner),
+	}, nil)
+
+	// When listing the problems
+	items, err := f.service.ListCanonicalProblems(ctx)
+
+	// Then the accent does not push the name after "Zebra"
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	assert.Equal(t, []string{"p-a", "p-z"}, []string{items[0].ID, items[1].ID})
+}
+
 func TestCatalogService_ListCanonicalProblems_sortsEnglishAndKeepsRegistrationOrderOnATie(t *testing.T) {
 	f := newCatalogFixture(t)
 	ctx := context.Background()

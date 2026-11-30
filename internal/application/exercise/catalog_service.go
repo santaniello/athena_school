@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
+
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 )
@@ -307,9 +309,11 @@ func canonicalDifficultyState(item *CanonicalProblemItem, difficulty domainexerc
 }
 
 // sortProblemsByName sorts the problems alphabetically by their name in the
-// language, ignoring case; ties keep their registration order.
-func sortProblemsByName(problems []domainexercise.CanonicalProblem, language string) {
+// language, with the language's collation (so "Árvore" comes before "Zebra" in
+// Portuguese) and ignoring case; ties keep their registration order.
+func sortProblemsByName(problems []domainexercise.CanonicalProblem, lang string) {
+	collator := collate.New(language.Make(lang), collate.IgnoreCase)
 	sort.SliceStable(problems, func(i, j int) bool {
-		return strings.ToLower(problems[i].Name.For(language)) < strings.ToLower(problems[j].Name.For(language))
+		return collator.CompareString(problems[i].Name.For(lang), problems[j].Name.For(lang)) < 0
 	})
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -40,6 +41,19 @@ function problem(id: string, name: string, history = false): CanonicalProblem {
   }
 }
 
+// Stands in for the screen, which owns the refresh token the tab bumps when a
+// problem is registered or deleted.
+function Screen(props: Omit<Parameters<typeof CanonicalInterviewTab>[0], 'onProblemsChanged'>) {
+  const [token, setToken] = useState(0)
+  return (
+    <CanonicalInterviewTab
+      {...props}
+      refreshToken={token}
+      onProblemsChanged={() => setToken((current) => current + 1)}
+    />
+  )
+}
+
 function renderTab(overrides: Partial<Parameters<typeof CanonicalInterviewTab>[0]> = {}) {
   const props = {
     onReady: vi.fn(),
@@ -47,7 +61,7 @@ function renderTab(overrides: Partial<Parameters<typeof CanonicalInterviewTab>[0
     onGeneratedAfterClose: vi.fn(),
     ...overrides,
   }
-  render(<CanonicalInterviewTab {...props} />)
+  render(<Screen {...props} />)
   return props
 }
 
@@ -267,10 +281,12 @@ describe('CanonicalInterviewTab', () => {
       .mockResolvedValueOnce([problem('url-shortener', 'URL shortener')])
       .mockResolvedValueOnce([problem('url-shortener', 'URL shortener, generated')])
     const props = { onReady: vi.fn(), onHistory: vi.fn(), onGeneratedAfterClose: vi.fn() }
-    const { rerender } = render(<CanonicalInterviewTab {...props} refreshToken={0} />)
+    const { rerender } = render(
+      <CanonicalInterviewTab {...props} onProblemsChanged={vi.fn()} refreshToken={0} />,
+    )
     await screen.findByText('URL shortener')
 
-    rerender(<CanonicalInterviewTab {...props} refreshToken={1} />)
+    rerender(<CanonicalInterviewTab {...props} onProblemsChanged={vi.fn()} refreshToken={1} />)
 
     expect(await screen.findByText('URL shortener, generated')).toBeInTheDocument()
   })
@@ -370,5 +386,65 @@ describe('CanonicalInterviewTab', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(deleteCanonicalProblem).not.toHaveBeenCalled()
     expect(screen.getByText('URL shortener')).toBeInTheDocument()
+  })
+
+  it('keeps the confirmation of another problem open when an earlier deletion finishes late', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems).mockResolvedValue([
+      problem('p1', 'URL shortener'),
+      problem('p2', 'Rate limiter'),
+    ])
+    vi.mocked(canonicalProblemDeletionImpact).mockResolvedValue({ challenges: 1, attempts: 1 })
+    let finish: () => void = () => {}
+    vi.mocked(deleteCanonicalProblem).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+    )
+    renderTab()
+    await user.click(await screen.findByRole('button', { name: 'Delete URL shortener' }))
+    await screen.findByText(/1 challenge, 1 attempt/)
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete Rate limiter' }))
+    await screen.findByText(/Delete "?Rate limiter/)
+
+    await act(async () => finish())
+
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(screen.getByText(/Delete "?Rate limiter/)).toBeInTheDocument()
+  })
+
+  it('keeps the form of a new registration open when an earlier one finishes late', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems).mockResolvedValue([])
+    let finish: (id: string) => void = () => {}
+    vi.mocked(registerCanonicalProblem).mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve
+      }),
+    )
+    renderTab()
+    await user.click(await screen.findByRole('button', { name: 'New problem' }))
+    for (const [label, value] of [
+      ['Name (English)', 'A'],
+      ['Name (Portuguese)', 'A'],
+      ['Summary (English)', 's'],
+      ['Summary (Portuguese)', 's'],
+      ['Core 1', 'a'],
+      ['Core 2', 'b'],
+      ['Scale: beginner', 'x'],
+      ['Scale: intermediate', 'y'],
+      ['Scale: advanced', 'z'],
+    ]) {
+      await user.type(screen.getByLabelText(label), value)
+    }
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getAllByRole('button', { name: 'New problem' })[0])
+
+    await act(async () => finish('p1'))
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ErrCanonicalProblemNotFound is returned when no canonical problem has the id.
@@ -138,9 +139,22 @@ func isCanonicalLevel(level Difficulty) bool {
 }
 
 // CanonicalProblemNameKey is the form a problem name is compared in: trimmed
-// and lower-cased.
+// and case-folded the way strings.EqualFold folds, so two names have the same
+// key exactly when they are equal ignoring case (strings.ToLower would keep
+// "Search" and "ſearch" apart).
 func CanonicalProblemNameKey(name string) string {
-	return strings.ToLower(strings.TrimSpace(name))
+	return strings.Map(foldRune, strings.TrimSpace(name))
+}
+
+// foldRune is the smallest rune of the simple case-folding orbit of r.
+func foldRune(r rune) rune {
+	smallest := r
+	for folded := unicode.SimpleFold(r); folded != r; folded = unicode.SimpleFold(folded) {
+		if folded < smallest {
+			smallest = folded
+		}
+	}
+	return smallest
 }
 
 func trimLocalized(n LocalizedName) LocalizedName {

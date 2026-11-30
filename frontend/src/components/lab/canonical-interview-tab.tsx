@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FilterSelect } from '@/components/lab/filter-select'
@@ -31,6 +31,10 @@ interface CanonicalInterviewTabProps {
   refreshToken?: number
   // A generation finished after its dialog, or this whole tab, was closed.
   onGeneratedAfterClose: () => void
+  // A problem was registered or deleted. The screen owns the refresh for the
+  // same reason as refreshToken: the operation can finish after this tab was
+  // unmounted, and the tab mounted again must still read the new list.
+  onProblemsChanged: () => void
 }
 
 // A difficulty that was never generated has not been started either.
@@ -58,6 +62,7 @@ function CanonicalInterviewTab({
   onHistory,
   refreshToken = 0,
   onGeneratedAfterClose,
+  onProblemsChanged,
 }: CanonicalInterviewTabProps) {
   const { t, i18n } = useTranslation()
   // The backend writes names and summaries in the profile's language, which
@@ -69,7 +74,10 @@ function CanonicalInterviewTab({
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<ChallengeStatus | ''>('')
   const [starting, setStarting] = useState<CanonicalProblem | null>(null)
-  const [registering, setRegistering] = useState(false)
+  // The number of the registration dialog being shown, so that a registration
+  // that finishes late closes only the dialog that started it.
+  const [registering, setRegistering] = useState<number | null>(null)
+  const openings = useRef(0)
   const [deleting, setDeleting] = useState<CanonicalProblem | null>(null)
 
   // Stryker disable BooleanLiteral,BlockStatement: the flag only keeps a late answer from updating an unmounted tab.
@@ -91,6 +99,11 @@ function CanonicalInterviewTab({
   // Stryker restore BooleanLiteral,BlockStatement
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
+
+  function openRegistration() {
+    openings.current += 1
+    setRegistering(openings.current)
+  }
 
   const hasStatus = (problem: CanonicalProblem, wanted: ChallengeStatus) =>
     problem.difficulties.some((state) => effectiveStatus(state) === wanted)
@@ -125,7 +138,7 @@ function CanonicalInterviewTab({
         ) : (
           <span />
         )}
-        <Button type="button" size="sm" onClick={() => setRegistering(true)}>
+        <Button type="button" size="sm" onClick={openRegistration}>
           {t('canonical.newProblem')}
         </Button>
       </div>
@@ -165,7 +178,7 @@ function CanonicalInterviewTab({
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <p className="text-sm font-semibold text-foreground">{t('canonical.emptyTitle')}</p>
             <p className="text-sm text-muted-foreground">{t('canonical.emptyBody')}</p>
-            <Button type="button" onClick={() => setRegistering(true)}>
+            <Button type="button" onClick={openRegistration}>
               {t('canonical.registerFirst')}
             </Button>
           </div>
@@ -201,20 +214,21 @@ function CanonicalInterviewTab({
       </div>
 
       <RegisterCanonicalProblemDialog
-        open={registering}
-        onClose={() => setRegistering(false)}
+        open={registering !== null}
+        onClose={() => setRegistering(null)}
         onRegistered={() => {
-          setRegistering(false)
-          reload()
+          const opening = registering
+          setRegistering((current) => (current === opening ? null : current))
+          onProblemsChanged()
         }}
       />
 
       <DeleteCanonicalProblemDialog
         problem={deleting}
         onClose={() => setDeleting(null)}
-        onDeleted={() => {
-          setDeleting(null)
-          reload()
+        onDeleted={(id) => {
+          setDeleting((current) => (current?.id === id ? null : current))
+          onProblemsChanged()
         }}
       />
 
