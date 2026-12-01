@@ -47,6 +47,8 @@ export function DiscardAttempt(arg1:string):Promise<void>;
 
 export function DownloadExampleNote():Promise<string>;
 
+export function DraftCanonicalProblem(arg1:string,arg2:string):Promise<desktop.ProblemDraftDTO>;
+
 export function EvaluateAttempt(arg1:string):Promise<desktop.EvaluationDTO>;
 
 export function EvaluateDefense(arg1:string):Promise<desktop.OutcomeDTO>;

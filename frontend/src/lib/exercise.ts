@@ -18,6 +18,7 @@ import {
   ListCanonicalHistory,
   ListCanonicalProblems,
   RegisterCanonicalProblem,
+  DraftCanonicalProblem,
   CanonicalProblemDeletionImpact,
   DeleteCanonicalProblem,
   ListChallengeCatalog,
@@ -249,7 +250,8 @@ export interface CanonicalProblemInput {
   namePt: string
   summaryEn: string
   summaryPt: string
-  level: ChallengeDifficulty
+  // '' when none was chosen: the backend refuses it and names the field.
+  level: ChallengeDifficulty | ''
   core: string[]
   scaleBeginner: string
   scaleIntermediate: string
@@ -260,6 +262,45 @@ export interface CanonicalProblemInput {
 export async function registerCanonicalProblem(input: CanonicalProblemInput): Promise<string> {
   const registered = await RegisterCanonicalProblem(input)
   return registered.id
+}
+
+// The model's proposal for the registration form. Any field may be empty and
+// the level is '' when the model's was not valid; the user reviews all of it.
+export interface CanonicalProblemDraft {
+  nameEn: string
+  namePt: string
+  summaryEn: string
+  summaryPt: string
+  level: ChallengeDifficulty | ''
+  core: string[]
+  scaleBeginner: string
+  scaleIntermediate: string
+  scaleAdvanced: string
+  // The link could not be read: the draft comes from the name alone.
+  referenceUnread: boolean
+}
+
+// Asks the model to fill the form from a name and an optional reference link.
+// It stores nothing; cancelChallengeGeneration() cancels it.
+export async function draftCanonicalProblem(
+  name: string,
+  referenceUrl: string,
+): Promise<CanonicalProblemDraft> {
+  const draft = await DraftCanonicalProblem(name, referenceUrl)
+  return {
+    nameEn: draft.nameEn,
+    namePt: draft.namePt,
+    summaryEn: draft.summaryEn,
+    summaryPt: draft.summaryPt,
+    level: CHALLENGE_DIFFICULTIES.includes(draft.level as ChallengeDifficulty)
+      ? (draft.level as ChallengeDifficulty)
+      : '',
+    core: draft.core ?? [],
+    scaleBeginner: draft.scaleBeginner,
+    scaleIntermediate: draft.scaleIntermediate,
+    scaleAdvanced: draft.scaleAdvanced,
+    referenceUnread: draft.referenceUnread,
+  }
 }
 
 // What deleting a problem takes with it.

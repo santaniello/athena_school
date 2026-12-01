@@ -18,6 +18,7 @@ import {
   ListCanonicalHistory,
   ListCanonicalProblems,
   RegisterCanonicalProblem,
+  DraftCanonicalProblem,
   CanonicalProblemDeletionImpact,
   DeleteCanonicalProblem,
   ListChallengeCatalog,
@@ -53,6 +54,7 @@ import {
   MAX_ANSWER_LENGTH,
   answerDefenseQuestion,
   cancelChallengeGeneration,
+  draftCanonicalProblem,
   defenseErrorMessage,
   discardAttempt,
   evaluateDefense,
@@ -95,6 +97,7 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   ListCanonicalHistory: vi.fn(),
   ListCanonicalProblems: vi.fn(),
   RegisterCanonicalProblem: vi.fn(),
+  DraftCanonicalProblem: vi.fn(),
   CanonicalProblemDeletionImpact: vi.fn(),
   DeleteCanonicalProblem: vi.fn(),
   DeclineOffer: vi.fn(),
@@ -273,6 +276,26 @@ describe('exercise bindings', () => {
 
     expect(RegisterCanonicalProblem).toHaveBeenCalledWith(input)
     expect(id).toBe('p1')
+  })
+
+  it('drafts a problem and drops a level that is not valid', async () => {
+    vi.mocked(DraftCanonicalProblem).mockResolvedValueOnce({
+      nameEn: 'X',
+      namePt: 'Y',
+      summaryEn: '',
+      summaryPt: '',
+      level: 'EXPERT',
+      core: null,
+      scaleBeginner: '',
+      scaleIntermediate: '',
+      scaleAdvanced: '',
+      referenceUnread: true,
+    } as never)
+
+    const draft = await draftCanonicalProblem('X', 'https://x.test')
+
+    expect(DraftCanonicalProblem).toHaveBeenCalledWith('X', 'https://x.test')
+    expect(draft).toMatchObject({ level: '', core: [], referenceUnread: true })
   })
 
   it('reads what deleting a problem removes and deletes it', async () => {

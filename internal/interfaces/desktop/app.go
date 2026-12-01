@@ -22,32 +22,33 @@ import (
 
 // App is the Wails-bound struct exposed to the frontend.
 type App struct {
-	ctx           context.Context
-	onboarding    *onboarding.Service
-	profiles      domainprofile.Store
-	config        domainconfig.Store
-	study         *study.Service
-	folder        *folder.Service
-	knowledge     *applicationknowledge.Service
-	ingest        *applicationingest.Service
-	index         *applicationknowledge.IndexLoader
-	apiKeyUpdater domainllm.APIKeyUpdater
-	reset         *applicationreset.Service
-	modelSettings *settings.Service
-	exercise      *applicationexercise.AttemptService
-	generator     challengeGenerator
-	hints         hintGiver
-	evaluations   attemptEvaluator
-	defense       defenseRunner
-	history       historyReader
-	offers        exerciseOffers
-	sessionCards  sessionExerciseCards
-	catalog       challengeCatalog
-	problems      canonicalProblemManager
-	sessionLister sessionLister
-	quizGenerator quizGenerator
-	quizzes       quizUseCases
-	quizOffers    quizOffers
+	ctx            context.Context
+	onboarding     *onboarding.Service
+	profiles       domainprofile.Store
+	config         domainconfig.Store
+	study          *study.Service
+	folder         *folder.Service
+	knowledge      *applicationknowledge.Service
+	ingest         *applicationingest.Service
+	index          *applicationknowledge.IndexLoader
+	apiKeyUpdater  domainllm.APIKeyUpdater
+	reset          *applicationreset.Service
+	modelSettings  *settings.Service
+	exercise       *applicationexercise.AttemptService
+	generator      challengeGenerator
+	hints          hintGiver
+	evaluations    attemptEvaluator
+	defense        defenseRunner
+	history        historyReader
+	offers         exerciseOffers
+	sessionCards   sessionExerciseCards
+	catalog        challengeCatalog
+	problems       canonicalProblemManager
+	problemDrafter problemDrafter
+	sessionLister  sessionLister
+	quizGenerator  quizGenerator
+	quizzes        quizUseCases
+	quizOffers     quizOffers
 	// progress is the Progress dashboard (spec 5.1).
 	progress progressDashboard
 	// quizGeneration lets one quiz generation run at a time, and be cancelled.

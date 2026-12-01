@@ -1008,6 +1008,36 @@ export namespace desktop {
 	}
 	
 	
+	export class ProblemDraftDTO {
+	    nameEn: string;
+	    namePt: string;
+	    summaryEn: string;
+	    summaryPt: string;
+	    level: string;
+	    core: string[];
+	    scaleBeginner: string;
+	    scaleIntermediate: string;
+	    scaleAdvanced: string;
+	    referenceUnread: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProblemDraftDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.nameEn = source["nameEn"];
+	        this.namePt = source["namePt"];
+	        this.summaryEn = source["summaryEn"];
+	        this.summaryPt = source["summaryPt"];
+	        this.level = source["level"];
+	        this.core = source["core"];
+	        this.scaleBeginner = source["scaleBeginner"];
+	        this.scaleIntermediate = source["scaleIntermediate"];
+	        this.scaleAdvanced = source["scaleAdvanced"];
+	        this.referenceUnread = source["referenceUnread"];
+	    }
+	}
 	export class ProgressChallengeResult {
 	    challengeId: string;
 	    title: string;

@@ -143,3 +143,61 @@ func TestApp_DeleteCanonicalProblem_isRefusedWhileItsChallengeIsBeingGenerated(t
 	assert.NoError(t, other)
 	assert.Equal(t, "p1", manager.deletedID)
 }
+
+type fakeProblemDrafter struct {
+	name, url string
+	draft     applicationexercise.ProblemDraft
+	err       error
+}
+
+func (f *fakeProblemDrafter) Draft(_ context.Context, name, rawURL string) (applicationexercise.ProblemDraft, error) {
+	f.name, f.url = name, rawURL
+	return f.draft, f.err
+}
+
+func newDraftApp(drafter problemDrafter) *App {
+	app := NewApp(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, WithProblemDraftService(drafter))
+	app.ctx = context.Background()
+	return app
+}
+
+func TestApp_DraftCanonicalProblem_mapsTheDraft(t *testing.T) {
+	drafter := &fakeProblemDrafter{draft: applicationexercise.ProblemDraft{
+		NameEN: "Rate limiter", Level: domainexercise.DifficultyAdvanced, Core: []string{"a", "b"}, ReferenceUnread: true,
+	}}
+
+	got, err := newDraftApp(drafter).DraftCanonicalProblem("Rate limiter", "https://x.test")
+
+	require.NoError(t, err)
+	assert.Equal(t, ProblemDraftDTO{NameEN: "Rate limiter", Level: "ADVANCED", Core: []string{"a", "b"}, ReferenceUnread: true}, got)
+	assert.Equal(t, "https://x.test", drafter.url)
+}
+
+func TestApp_DraftCanonicalProblem_requiresAName(t *testing.T) {
+	_, err := newDraftApp(&fakeProblemDrafter{}).DraftCanonicalProblem("  ", "")
+
+	var exerciseErr *ExerciseError
+	require.ErrorAs(t, err, &exerciseErr)
+	assert.Equal(t, exerciseCodeInvalidInput, exerciseErr.Code)
+}
+
+func TestApp_DraftCanonicalProblem_refusesWhileAGenerationRuns(t *testing.T) {
+	app := newDraftApp(&fakeProblemDrafter{})
+	_, release, ok := app.challengeGeneration.begin(context.Background())
+	require.True(t, ok)
+	defer release()
+
+	_, err := app.DraftCanonicalProblem("Rate limiter", "")
+
+	var exerciseErr *ExerciseError
+	require.ErrorAs(t, err, &exerciseErr)
+	assert.Equal(t, exerciseCodeGenerationInProgress, exerciseErr.Code)
+}
+
+func TestApp_DraftCanonicalProblem_cancelledMapsToCancelled(t *testing.T) {
+	_, err := newDraftApp(&fakeProblemDrafter{err: context.Canceled}).DraftCanonicalProblem("X", "")
+
+	var exerciseErr *ExerciseError
+	require.ErrorAs(t, err, &exerciseErr)
+	assert.Equal(t, exerciseCodeCancelled, exerciseErr.Code)
+}
