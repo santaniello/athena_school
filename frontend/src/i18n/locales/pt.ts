@@ -140,11 +140,25 @@ export const pt: LabResources = {
       summaryPt: 'Resumo (português)',
       level: 'Nível',
       core: 'Núcleo',
-      coreHint: 'O que o sistema deve fazer, de 2 a 4 linhas, em inglês.',
+      coreHint:
+        'O que o sistema deve fazer, de 2 a 4 linhas, em inglês. Ex.: "Reject requests above a per-client limit", "Tell the client when it can retry".',
       coreLine: 'Núcleo {{n}}',
       scaleBeginner: 'Escala: iniciante',
       scaleIntermediate: 'Escala: intermediário',
       scaleAdvanced: 'Escala: avançado',
+      hints: {
+        assistName: 'Ex.: Rate limiter',
+        assistUrl: 'Ex.: https://example.com/design-a-rate-limiter',
+        nameEn: 'Ex.: Rate limiter',
+        namePt: 'Ex.: Limitador de taxa',
+        summaryEn: 'Ex.: Limits how many requests a client can make in a time window.',
+        summaryPt: 'Ex.: Limita quantas requisições um cliente pode fazer em uma janela de tempo.',
+        level:
+          'O quão exigente é o problema clássico. Ex.: Intermediate para um limitador de taxa.',
+        scaleBeginner: 'Ex.: 1,000 requests per second from 10,000 clients',
+        scaleIntermediate: 'Ex.: 100,000 requests per second from 1 million clients',
+        scaleAdvanced: 'Ex.: 10 million requests per second across several regions',
+      },
       assist: {
         title: 'Preencher com IA',
         hint: 'Opcional. Informe o nome e, se tiver, o link de um artigo. O modelo preenche o formulário abaixo; revise cada campo antes de cadastrar.',

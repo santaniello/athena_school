@@ -10,6 +10,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import {
   CHALLENGE_DIFFICULTIES,
@@ -141,7 +148,7 @@ function RegisterContent({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         closeLabel={t('common.close')}
-        className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-4xl"
       >
         <DialogHeader>
           <DialogTitle>{t('canonical.form.title')}</DialogTitle>
@@ -156,6 +163,7 @@ function RegisterContent({
           <TextField
             id="problem-reference-name"
             label={t('canonical.form.assist.name')}
+            hint={t('canonical.form.hints.assistName')}
             value={referenceName}
             onChange={setReferenceName}
             invalid={undefined}
@@ -163,6 +171,7 @@ function RegisterContent({
           <TextField
             id="problem-reference-url"
             label={t('canonical.form.assist.url')}
+            hint={t('canonical.form.hints.assistUrl')}
             value={referenceUrl}
             onChange={setReferenceUrl}
             invalid={undefined}
@@ -197,11 +206,12 @@ function RegisterContent({
         <form
           id="register-canonical-problem"
           onSubmit={(event) => void handleSubmit(event)}
-          className="space-y-3"
+          className="grid gap-3 sm:grid-cols-2"
         >
           <TextField
             id="problem-name-en"
             label={t('canonical.form.nameEn')}
+            hint={t('canonical.form.hints.nameEn')}
             value={nameEn}
             onChange={setNameEn}
             invalid={invalid('name')}
@@ -209,6 +219,7 @@ function RegisterContent({
           <TextField
             id="problem-name-pt"
             label={t('canonical.form.namePt')}
+            hint={t('canonical.form.hints.namePt')}
             value={namePt}
             onChange={setNamePt}
             invalid={invalid('name')}
@@ -216,6 +227,7 @@ function RegisterContent({
           <TextField
             id="problem-summary-en"
             label={t('canonical.form.summaryEn')}
+            hint={t('canonical.form.hints.summaryEn')}
             value={summaryEn}
             onChange={setSummaryEn}
             invalid={invalid('summary')}
@@ -223,6 +235,7 @@ function RegisterContent({
           <TextField
             id="problem-summary-pt"
             label={t('canonical.form.summaryPt')}
+            hint={t('canonical.form.hints.summaryPt')}
             value={summaryPt}
             onChange={setSummaryPt}
             invalid={invalid('summary')}
@@ -230,22 +243,27 @@ function RegisterContent({
 
           <div className="space-y-1.5">
             <Label htmlFor="problem-level">{t('canonical.form.level')}</Label>
-            <select
-              id="problem-level"
-              value={level}
-              aria-invalid={invalid('level')}
-              onChange={(event) => setLevel(event.target.value as ChallengeDifficulty)}
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
-            >
-              {CHALLENGE_DIFFICULTIES.map((value) => (
-                <option key={value} value={value}>
-                  {difficultyLabel(value)}
-                </option>
-              ))}
-            </select>
+            <Select value={level} onValueChange={(value) => setLevel(value as ChallengeDifficulty)}>
+              <SelectTrigger
+                id="problem-level"
+                aria-label={t('canonical.form.level')}
+                aria-invalid={invalid('level')}
+                className="w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CHALLENGE_DIFFICULTIES.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {difficultyLabel(value)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">{t('canonical.form.hints.level')}</p>
           </div>
 
-          <fieldset className="space-y-1.5">
+          <fieldset className="space-y-1.5 sm:col-span-2">
             <legend className="text-sm font-medium">{t('canonical.form.core')}</legend>
             <p className="text-xs text-muted-foreground">{t('canonical.form.coreHint')}</p>
             {core.map((line, index) => (
@@ -261,27 +279,32 @@ function RegisterContent({
             ))}
           </fieldset>
 
-          <TextField
-            id="problem-scale-beginner"
-            label={t('canonical.form.scaleBeginner')}
-            value={scaleBeginner}
-            onChange={setScaleBeginner}
-            invalid={invalid('scale')}
-          />
-          <TextField
-            id="problem-scale-intermediate"
-            label={t('canonical.form.scaleIntermediate')}
-            value={scaleIntermediate}
-            onChange={setScaleIntermediate}
-            invalid={invalid('scale')}
-          />
-          <TextField
-            id="problem-scale-advanced"
-            label={t('canonical.form.scaleAdvanced')}
-            value={scaleAdvanced}
-            onChange={setScaleAdvanced}
-            invalid={invalid('scale')}
-          />
+          <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+            <TextField
+              id="problem-scale-beginner"
+              label={t('canonical.form.scaleBeginner')}
+              hint={t('canonical.form.hints.scaleBeginner')}
+              value={scaleBeginner}
+              onChange={setScaleBeginner}
+              invalid={invalid('scale')}
+            />
+            <TextField
+              id="problem-scale-intermediate"
+              label={t('canonical.form.scaleIntermediate')}
+              hint={t('canonical.form.hints.scaleIntermediate')}
+              value={scaleIntermediate}
+              onChange={setScaleIntermediate}
+              invalid={invalid('scale')}
+            />
+            <TextField
+              id="problem-scale-advanced"
+              label={t('canonical.form.scaleAdvanced')}
+              hint={t('canonical.form.hints.scaleAdvanced')}
+              value={scaleAdvanced}
+              onChange={setScaleAdvanced}
+              invalid={invalid('scale')}
+            />
+          </div>
         </form>
 
         {error && (
@@ -310,9 +333,11 @@ interface TextFieldProps {
   value: string
   onChange: (value: string) => void
   invalid: true | undefined
+  // An example of how to fill the field, shown under it.
+  hint?: string
 }
 
-function TextField({ id, label, value, onChange, invalid }: TextFieldProps) {
+function TextField({ id, label, value, onChange, invalid, hint }: TextFieldProps) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
@@ -320,8 +345,14 @@ function TextField({ id, label, value, onChange, invalid }: TextFieldProps) {
         id={id}
         value={value}
         aria-invalid={invalid}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         onChange={(event) => onChange(event.target.value)}
       />
+      {hint && (
+        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
     </div>
   )
 }

@@ -54,7 +54,8 @@ describe('RegisterCanonicalProblemDialog', () => {
     vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
     const props = renderDialog()
     await fillValidForm(user)
-    await user.selectOptions(screen.getByLabelText('Level'), 'ADVANCED')
+    await user.click(screen.getByRole('combobox', { name: 'Level' }))
+    await user.click(await screen.findByRole('option', { name: 'Advanced' }))
 
     await user.click(screen.getByRole('button', { name: 'Register' }))
 
@@ -137,7 +138,10 @@ describe('RegisterCanonicalProblemDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Register' }))
 
     await waitFor(() =>
-      expect(screen.getByLabelText('Level')).toHaveAttribute('aria-invalid', 'true'),
+      expect(screen.getByRole('combobox', { name: 'Level' })).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      ),
     )
   })
 
@@ -225,7 +229,7 @@ describe('RegisterCanonicalProblemDialog', () => {
       expect(screen.getByLabelText('Name (Portuguese)')).toHaveValue('Limitador de taxa'),
     )
     expect(draftCanonicalProblem).toHaveBeenCalledWith('Rate limiter', 'https://x.test')
-    expect(screen.getByLabelText('Level')).toHaveValue('ADVANCED')
+    expect(screen.getByRole('combobox', { name: 'Level' })).toHaveTextContent('Advanced')
     expect(screen.getByLabelText('Core 2')).toHaveValue('Per-client limits')
     await user.clear(screen.getByLabelText('Scale: advanced'))
     await user.type(screen.getByLabelText('Scale: advanced'), 'edited')
