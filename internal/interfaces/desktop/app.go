@@ -43,6 +43,7 @@ type App struct {
 	offers        exerciseOffers
 	sessionCards  sessionExerciseCards
 	catalog       challengeCatalog
+	problems      canonicalProblemManager
 	sessionLister sessionLister
 	quizGenerator quizGenerator
 	quizzes       quizUseCases

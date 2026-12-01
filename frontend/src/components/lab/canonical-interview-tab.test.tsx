@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
+  canonicalProblemDeletionImpact,
+  deleteCanonicalProblem,
   generateCanonicalChallenge,
   listCanonicalProblems,
+  registerCanonicalProblem,
   type CanonicalProblem,
 } from '@/lib/exercise'
 import { setLabLanguage } from '@/i18n'
@@ -15,6 +19,9 @@ vi.mock('@/lib/exercise', async (importOriginal) => {
     ...original,
     listCanonicalProblems: vi.fn(),
     generateCanonicalChallenge: vi.fn(),
+    registerCanonicalProblem: vi.fn(),
+    canonicalProblemDeletionImpact: vi.fn(),
+    deleteCanonicalProblem: vi.fn(),
   }
 })
 
@@ -34,6 +41,19 @@ function problem(id: string, name: string, history = false): CanonicalProblem {
   }
 }
 
+// Stands in for the screen, which owns the refresh token the tab bumps when a
+// problem is registered or deleted.
+function Screen(props: Omit<Parameters<typeof CanonicalInterviewTab>[0], 'onProblemsChanged'>) {
+  const [token, setToken] = useState(0)
+  return (
+    <CanonicalInterviewTab
+      {...props}
+      refreshToken={token}
+      onProblemsChanged={() => setToken((current) => current + 1)}
+    />
+  )
+}
+
 function renderTab(overrides: Partial<Parameters<typeof CanonicalInterviewTab>[0]> = {}) {
   const props = {
     onReady: vi.fn(),
@@ -41,7 +61,7 @@ function renderTab(overrides: Partial<Parameters<typeof CanonicalInterviewTab>[0
     onGeneratedAfterClose: vi.fn(),
     ...overrides,
   }
-  render(<CanonicalInterviewTab {...props} />)
+  render(<Screen {...props} />)
   return props
 }
 
@@ -261,11 +281,170 @@ describe('CanonicalInterviewTab', () => {
       .mockResolvedValueOnce([problem('url-shortener', 'URL shortener')])
       .mockResolvedValueOnce([problem('url-shortener', 'URL shortener, generated')])
     const props = { onReady: vi.fn(), onHistory: vi.fn(), onGeneratedAfterClose: vi.fn() }
-    const { rerender } = render(<CanonicalInterviewTab {...props} refreshToken={0} />)
+    const { rerender } = render(
+      <CanonicalInterviewTab {...props} onProblemsChanged={vi.fn()} refreshToken={0} />,
+    )
     await screen.findByText('URL shortener')
 
-    rerender(<CanonicalInterviewTab {...props} refreshToken={1} />)
+    rerender(<CanonicalInterviewTab {...props} onProblemsChanged={vi.fn()} refreshToken={1} />)
 
     expect(await screen.findByText('URL shortener, generated')).toBeInTheDocument()
+  })
+
+  it('invites the user to register the first problem when none exists', async () => {
+    vi.mocked(listCanonicalProblems).mockResolvedValueOnce([])
+
+    renderTab()
+
+    expect(await screen.findByText('No interviews yet')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Register your first problem' })).toBeInTheDocument()
+    expect(screen.queryByText('No challenges match your filters.')).not.toBeInTheDocument()
+    expect(screen.getByText('0 interviews')).toBeInTheDocument()
+  })
+
+  it('opens the registration form from the empty state and from New problem', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems).mockResolvedValue([])
+    renderTab()
+
+    await user.click(await screen.findByRole('button', { name: 'Register your first problem' }))
+    expect(screen.getByRole('dialog', { name: 'New problem' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'New problem' }))
+    expect(screen.getByRole('dialog', { name: 'New problem' })).toBeInTheDocument()
+  })
+
+  it('shows New problem while the list is loading or failed to load', async () => {
+    vi.mocked(listCanonicalProblems).mockReturnValueOnce(new Promise(() => {}))
+
+    renderTab()
+
+    expect(screen.getByRole('button', { name: 'New problem' })).toBeInTheDocument()
+  })
+
+  it('closes the form and reads the list again once a problem is registered', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([problem('p1', 'URL shortener')])
+    vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+    renderTab()
+    await user.click(await screen.findByRole('button', { name: 'New problem' }))
+    for (const [label, value] of [
+      ['Name (English)', 'URL shortener'],
+      ['Name (Portuguese)', 'Encurtador'],
+      ['Summary (English)', 's'],
+      ['Summary (Portuguese)', 's'],
+      ['Core 1', 'a'],
+      ['Core 2', 'b'],
+      ['Scale: beginner', 'x'],
+      ['Scale: intermediate', 'y'],
+      ['Scale: advanced', 'z'],
+    ]) {
+      await user.type(screen.getByLabelText(label), value)
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+
+    expect(await screen.findByText('URL shortener')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(listCanonicalProblems).toHaveBeenCalledTimes(2)
+  })
+
+  it('deletes a problem after the confirmation, which states its cost, and reads the list again', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems)
+      .mockResolvedValueOnce([problem('p1', 'URL shortener'), problem('p2', 'Rate limiter')])
+      .mockResolvedValueOnce([problem('p2', 'Rate limiter')])
+    vi.mocked(canonicalProblemDeletionImpact).mockResolvedValueOnce({ challenges: 2, attempts: 4 })
+    vi.mocked(deleteCanonicalProblem).mockResolvedValueOnce()
+    renderTab()
+
+    await user.click(await screen.findByRole('button', { name: 'Delete URL shortener' }))
+    expect(await screen.findByText(/2 challenges, 4 attempts/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(screen.queryByText('URL shortener')).not.toBeInTheDocument())
+    expect(deleteCanonicalProblem).toHaveBeenCalledWith('p1')
+    expect(canonicalProblemDeletionImpact).toHaveBeenCalledWith('p1')
+    expect(screen.getByText('Rate limiter')).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('keeps the problem when the deletion is cancelled', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems).mockResolvedValue([problem('p1', 'URL shortener')])
+    vi.mocked(canonicalProblemDeletionImpact).mockResolvedValueOnce({ challenges: 0, attempts: 0 })
+    renderTab()
+    await user.click(await screen.findByRole('button', { name: 'Delete URL shortener' }))
+    await screen.findByText(/0 challenges/)
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(deleteCanonicalProblem).not.toHaveBeenCalled()
+    expect(screen.getByText('URL shortener')).toBeInTheDocument()
+  })
+
+  it('keeps the confirmation of another problem open when an earlier deletion finishes late', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems).mockResolvedValue([
+      problem('p1', 'URL shortener'),
+      problem('p2', 'Rate limiter'),
+    ])
+    vi.mocked(canonicalProblemDeletionImpact).mockResolvedValue({ challenges: 1, attempts: 1 })
+    let finish: () => void = () => {}
+    vi.mocked(deleteCanonicalProblem).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+    )
+    renderTab()
+    await user.click(await screen.findByRole('button', { name: 'Delete URL shortener' }))
+    await screen.findByText(/1 challenge, 1 attempt/)
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete Rate limiter' }))
+    await screen.findByText(/Delete "?Rate limiter/)
+
+    await act(async () => finish())
+
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    expect(screen.getByText(/Delete "?Rate limiter/)).toBeInTheDocument()
+  })
+
+  it('keeps the form of a new registration open when an earlier one finishes late', async () => {
+    const user = userEvent.setup()
+    vi.mocked(listCanonicalProblems).mockResolvedValue([])
+    let finish: (id: string) => void = () => {}
+    vi.mocked(registerCanonicalProblem).mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve
+      }),
+    )
+    renderTab()
+    await user.click(await screen.findByRole('button', { name: 'New problem' }))
+    for (const [label, value] of [
+      ['Name (English)', 'A'],
+      ['Name (Portuguese)', 'A'],
+      ['Summary (English)', 's'],
+      ['Summary (Portuguese)', 's'],
+      ['Core 1', 'a'],
+      ['Core 2', 'b'],
+      ['Scale: beginner', 'x'],
+      ['Scale: intermediate', 'y'],
+      ['Scale: advanced', 'z'],
+    ]) {
+      await user.type(screen.getByLabelText(label), value)
+    }
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getAllByRole('button', { name: 'New problem' })[0])
+
+    await act(async () => finish('p1'))
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 })

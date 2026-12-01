@@ -90,7 +90,8 @@ interview, so it ends up a concept question dressed as a product.
    The challenge keeps the language it was generated in, like any other
    ([3.20](../phase-03-architecture-lab/20-lab-language.md) decision 7).
 8. **The catalog gets two tabs.**
-   - **Interview:** one row per problem, in the list's order. A row shows the problem's name in the
+   - **Interview:** one row per problem, in alphabetical order of its name in the profile's language
+     (*changed by [7.4](04-registered-canonical-problems.md)*). A row shows the problem's name in the
      profile's language, a one-line description, how many difficulties are generated, the total
      attempts and a **Start** button, plus **History** when there is any finished attempt. Like any
      row, it never shows the scenario or the rubric
@@ -124,7 +125,8 @@ interview, so it ends up a concept question dressed as a product.
 ## The first six problems
 
 URL shortener, rate limiter, news feed, chat application, notification service and ticket booking.
-The list is data in code, so changing or growing it is one place to edit and its test.
+*Superseded by [7.4](04-registered-canonical-problems.md): nothing ships with the app; the user
+registers the problems.*
 
 ## Decisions taken in review
 

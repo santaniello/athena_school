@@ -116,6 +116,7 @@ func main() {
 	summaryWindow := study.NewSummaryWindow(modelResolver, contextResolver)
 	challengeRepo := sqlite.NewChallengeRepository(db)
 	rubricRepo := sqlite.NewRubricRepository(db)
+	problemRepo := sqlite.NewCanonicalProblemRepository(db)
 	sessionTopics := exercisesource.NewSessionTopics(studySessions, folders)
 	generationService := applicationexercise.NewGenerationService(
 		sessionTopics,
@@ -125,9 +126,10 @@ func main() {
 		challengeRepo,
 		llmClient,
 		applicationarchitecture.StarterDiagramRenderer{},
-		applicationexercise.NewChallengeService(challengeRepo, sessionTopics),
+		applicationexercise.NewChallengeService(challengeRepo, sessionTopics, problemRepo),
 		applicationexercise.NewRubricService(challengeRepo, rubricRepo),
 		transactor,
+		problemRepo,
 	)
 
 	offerService := applicationexercise.NewOfferService(
@@ -222,10 +224,10 @@ func main() {
 
 	historyService := applicationexercise.NewHistoryService(
 		challengeRepo, rubricRepo, sqlite.NewAttemptRepository(db), sqlite.NewSubmissionRepository(db),
-		sqlite.NewEvaluationRepository(db), sqlite.NewDefenseRepository(db), sqlite.NewHintRepository(db),
+		sqlite.NewEvaluationRepository(db), sqlite.NewDefenseRepository(db), sqlite.NewHintRepository(db), problemRepo,
 	)
 
-	challengeCatalog := applicationexercise.NewCatalogService(challengeRepo, sqlite.NewAttemptRecordRepository(db), exercisesource.NewProfiles(profiles))
+	challengeCatalog := applicationexercise.NewCatalogService(challengeRepo, sqlite.NewAttemptRecordRepository(db), exercisesource.NewProfiles(profiles), problemRepo)
 	sessionService := applicationexercise.NewSessionService(sqlite.NewSessionOptionRepository(db))
 
 	progressService := applicationprogress.NewService(
@@ -253,6 +255,7 @@ func main() {
 		desktop.WithOfferService(offerService),
 		desktop.WithSessionExerciseService(sessionExerciseService),
 		desktop.WithCatalogService(challengeCatalog),
+		desktop.WithCanonicalProblemService(applicationexercise.NewCanonicalProblemService(problemRepo)),
 		desktop.WithSessionLister(sessionService),
 		desktop.WithQuizGenerationService(quizGenerationService),
 		desktop.WithQuizService(quizService),

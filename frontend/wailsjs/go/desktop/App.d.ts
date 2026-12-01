@@ -17,6 +17,8 @@ export function CancelMindMapGeneration():Promise<void>;
 
 export function CancelQuizGeneration():Promise<void>;
 
+export function CanonicalProblemDeletionImpact(arg1:string):Promise<desktop.DeletionImpactDTO>;
+
 export function CompactStudySession(arg1:string):Promise<void>;
 
 export function ConfirmImport(arg1:string,arg2:string,arg3:string):Promise<void>;
@@ -30,6 +32,8 @@ export function DeclineMindMapOffer(arg1:string):Promise<void>;
 export function DeclineOffer(arg1:string):Promise<void>;
 
 export function DeclineQuizOffer(arg1:string):Promise<void>;
+
+export function DeleteCanonicalProblem(arg1:string):Promise<void>;
 
 export function DeleteFolder(arg1:string):Promise<void>;
 
@@ -156,6 +160,8 @@ export function PreviewImport(arg1:string,arg2:string):Promise<desktop.ImportPre
 export function PreviewLinkImport(arg1:string,arg2:string):Promise<desktop.ImportPreviewResult>;
 
 export function RegenerateMindMap(arg1:string):Promise<desktop.MindMapDTO>;
+
+export function RegisterCanonicalProblem(arg1:desktop.RegisterCanonicalProblemInputDTO):Promise<desktop.CanonicalProblemRefDTO>;
 
 export function RemoveSessionSource(arg1:string,arg2:string):Promise<void>;
 

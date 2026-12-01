@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 
@@ -274,6 +275,11 @@ var migrations = []func(*sql.DB) error{
 		answered_at  TEXT,
 		UNIQUE (attempt_id, position)
 	)`),
+	// Spec 7.4: the canonical problems are user data. The first time the table
+	// is created, the interviews of the removed built-in problems go with their
+	// rubrics and attempts: their slugs no longer exist. See
+	// specs/phases/phase-07-improve-arch-lab/04-registered-canonical-problems.md.
+	createCanonicalProblemsTable,
 	// Spec 3.14: the pending exercise offers of the study chat. UNIQUE on the
 	// session keeps "one pending offer" in the database; a resolved offer is
 	// deleted, so every row is pending, and it goes with its session or its
@@ -1109,4 +1115,33 @@ func addKnowledgeChunksOffsetColumns(db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// createCanonicalProblemsTable creates canonical_problems. When the table did
+// not exist yet, it first drops the interviews that name a built-in problem of
+// before spec 7.4 (children first): no registered problem can own them. A table
+// that exists is never revisited, so interviews generated for registered
+// problems are safe.
+func createCanonicalProblemsTable(db *sql.DB) error {
+	var existing int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'canonical_problems'`).Scan(&existing); err != nil {
+		return fmt.Errorf("sqlite: checking canonical_problems table: %w", err)
+	}
+	if existing == 0 {
+		if err := deleteCanonicalChallengesWhere(context.Background(), db, `1 = 1`); err != nil {
+			return fmt.Errorf("sqlite: dropping built-in canonical interviews: %w", err)
+		}
+	}
+	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS canonical_problems (
+		id         TEXT PRIMARY KEY,
+		name_en    TEXT NOT NULL,
+		name_pt    TEXT NOT NULL,
+		summary_en TEXT NOT NULL,
+		summary_pt TEXT NOT NULL,
+		level      TEXT NOT NULL,
+		core       TEXT NOT NULL, -- JSON array of strings
+		scale      TEXT NOT NULL, -- JSON object keyed by difficulty
+		created_at TEXT NOT NULL
+	)`)
+	return err
 }

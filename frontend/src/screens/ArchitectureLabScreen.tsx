@@ -99,6 +99,7 @@ function ArchitectureLabScreen({ experienceLevel, kind, onStartExam }: Architect
           }
           refreshToken={canonicalRefresh}
           onGeneratedAfterClose={() => setCanonicalRefresh((token) => token + 1)}
+          onProblemsChanged={() => setCanonicalRefresh((token) => token + 1)}
         />
       ) : (
         <>

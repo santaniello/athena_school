@@ -39,6 +39,20 @@ type challengeCatalog interface {
 	ListCanonicalProblems(ctx context.Context) ([]applicationexercise.CanonicalProblemItem, error)
 }
 
+// canonicalProblemManager is the use case behind the canonical problem
+// bindings (spec 7.4).
+type canonicalProblemManager interface {
+	Register(ctx context.Context, input applicationexercise.RegisterCanonicalProblemInput) (domainexercise.CanonicalProblem, error)
+	DeletionImpact(ctx context.Context, id string) (domainexercise.DeletionImpact, error)
+	Delete(ctx context.Context, id string) error
+}
+
+// WithCanonicalProblemService wires the registration and deletion of the
+// canonical problems.
+func WithCanonicalProblemService(manager canonicalProblemManager) Option {
+	return func(a *App) { a.problems = manager }
+}
+
 // WithCatalogService wires the challenge catalog.
 func WithCatalogService(catalog challengeCatalog) Option {
 	return func(a *App) { a.catalog = catalog }
@@ -129,40 +143,43 @@ func WithSessionExerciseService(cards sessionExerciseCards) Option {
 
 // Stable ExerciseError.Code values the frontend switches on.
 const (
-	exerciseCodeInvalidInput         = "invalid_input"
-	exerciseCodeUnavailable          = "unavailable"
-	exerciseCodeChallengeNotFound    = "challenge_not_found"
-	exerciseCodeChallengeHasNoRubric = "challenge_has_no_rubric"
-	exerciseCodeAttemptInProgress    = "attempt_in_progress"
-	exerciseCodeSessionNotFound      = "source_session_not_found"
-	exerciseCodeSessionNotLinked     = "session_exercise_not_found"
-	exerciseCodeAttemptNotFound      = "attempt_not_found"
-	exerciseCodeAttemptNotInProgress = "attempt_not_in_progress"
-	exerciseCodeAttemptFinished      = "attempt_finished"
-	exerciseCodeAttemptNotFinished   = "attempt_not_finished"
-	exerciseCodeSubmissionTooLate    = "submission_too_late"
-	exerciseCodeSubmissionInvalid    = "submission_invalid"
-	exerciseCodeSubmissionTooLarge   = "submission_too_large"
-	exerciseCodeInvalidGeneration    = "invalid_generation"
-	exerciseCodeCancelled            = "cancelled"
-	exerciseCodeNoHintsLeft          = "no_hints_left"
-	exerciseCodeHintInProgress       = "hint_in_progress"
-	exerciseCodeGenerationInProgress = "generation_in_progress"
-	exerciseCodeInvalidDiagram       = "invalid_diagram"
-	exerciseCodeEmptyDiagram         = "empty_diagram"
-	exerciseCodeInvalidEvaluation    = "invalid_evaluation"
-	exerciseCodeAttemptNotEvaluable  = "attempt_not_evaluable"
-	exerciseCodeEvaluationNotFound   = "evaluation_not_found"
-	exerciseCodeDefenseNotActive     = "defense_not_active"
-	exerciseCodeQuestionPending      = "question_pending"
-	exerciseCodeNoQuestionPending    = "no_question_pending"
-	exerciseCodeInvalidAnswer        = "invalid_answer"
-	exerciseCodeEmptyQuestion        = "empty_question"
-	exerciseCodeOfferNotFound        = "offer_not_found"
-	exerciseCodeOfferPending         = "offer_pending"
-	exerciseCodeArchLabNotEnabled    = "arch_lab_not_enabled"
-	exerciseCodeProblemNotFound      = "canonical_problem_not_found"
-	exerciseCodeInternal             = "internal"
+	exerciseCodeInvalidInput            = "invalid_input"
+	exerciseCodeUnavailable             = "unavailable"
+	exerciseCodeChallengeNotFound       = "challenge_not_found"
+	exerciseCodeChallengeHasNoRubric    = "challenge_has_no_rubric"
+	exerciseCodeAttemptInProgress       = "attempt_in_progress"
+	exerciseCodeSessionNotFound         = "source_session_not_found"
+	exerciseCodeSessionNotLinked        = "session_exercise_not_found"
+	exerciseCodeAttemptNotFound         = "attempt_not_found"
+	exerciseCodeAttemptNotInProgress    = "attempt_not_in_progress"
+	exerciseCodeAttemptFinished         = "attempt_finished"
+	exerciseCodeAttemptNotFinished      = "attempt_not_finished"
+	exerciseCodeSubmissionTooLate       = "submission_too_late"
+	exerciseCodeSubmissionInvalid       = "submission_invalid"
+	exerciseCodeSubmissionTooLarge      = "submission_too_large"
+	exerciseCodeInvalidGeneration       = "invalid_generation"
+	exerciseCodeCancelled               = "cancelled"
+	exerciseCodeNoHintsLeft             = "no_hints_left"
+	exerciseCodeHintInProgress          = "hint_in_progress"
+	exerciseCodeGenerationInProgress    = "generation_in_progress"
+	exerciseCodeInvalidDiagram          = "invalid_diagram"
+	exerciseCodeEmptyDiagram            = "empty_diagram"
+	exerciseCodeInvalidEvaluation       = "invalid_evaluation"
+	exerciseCodeAttemptNotEvaluable     = "attempt_not_evaluable"
+	exerciseCodeEvaluationNotFound      = "evaluation_not_found"
+	exerciseCodeDefenseNotActive        = "defense_not_active"
+	exerciseCodeQuestionPending         = "question_pending"
+	exerciseCodeNoQuestionPending       = "no_question_pending"
+	exerciseCodeInvalidAnswer           = "invalid_answer"
+	exerciseCodeEmptyQuestion           = "empty_question"
+	exerciseCodeOfferNotFound           = "offer_not_found"
+	exerciseCodeOfferPending            = "offer_pending"
+	exerciseCodeArchLabNotEnabled       = "arch_lab_not_enabled"
+	exerciseCodeProblemNotFound         = "canonical_problem_not_found"
+	exerciseCodeProblemNameTaken        = "canonical_problem_name_taken"
+	exerciseCodeProblemGenerating       = "canonical_problem_generating"
+	exerciseCodeInvalidCanonicalProblem = "invalid_canonical_problem"
+	exerciseCodeInternal                = "internal"
 )
 
 // ExerciseError is the error the exercise bindings return. Wails hands the
@@ -173,6 +190,8 @@ type ExerciseError struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	AttemptID string `json:"attemptId,omitempty"`
+	// Field names the form field a canonical problem error is about.
+	Field string `json:"field,omitempty"`
 }
 
 func (e *ExerciseError) Error() string {
@@ -187,6 +206,7 @@ func (e *ExerciseError) Error() string {
 // is logged with its detail and reported as a generic internal error.
 func toExerciseError(err error) *ExerciseError {
 	var running *applicationexercise.AttemptInProgressError
+	var invalidProblem *domainexercise.InvalidCanonicalProblemError
 	switch {
 	case errors.As(err, &running):
 		return &ExerciseError{Code: exerciseCodeAttemptInProgress, Message: "an attempt is already in progress", AttemptID: running.AttemptID}
@@ -238,6 +258,10 @@ func toExerciseError(err error) *ExerciseError {
 		return &ExerciseError{Code: exerciseCodeOfferNotFound, Message: "the exercise offer is no longer pending"}
 	case errors.Is(err, domainexercise.ErrArchLabNotEnabled):
 		return &ExerciseError{Code: exerciseCodeArchLabNotEnabled, Message: "the architecture lab is not enabled for this session's folder"}
+	case errors.As(err, &invalidProblem):
+		return &ExerciseError{Code: exerciseCodeInvalidCanonicalProblem, Message: invalidProblem.Rule, Field: invalidProblem.Field}
+	case errors.Is(err, domainexercise.ErrCanonicalProblemNameTaken):
+		return &ExerciseError{Code: exerciseCodeProblemNameTaken, Message: "a problem with this name already exists", Field: "name"}
 	case errors.Is(err, domainexercise.ErrCanonicalProblemNotFound):
 		return &ExerciseError{Code: exerciseCodeProblemNotFound, Message: "canonical problem not found"}
 	case errors.Is(err, applicationexercise.ErrInterviewNotGeneratedFromSession):
@@ -517,7 +541,7 @@ func (a *App) GenerateCanonicalChallenge(problemID, difficulty string) (Challeng
 	if domainexercise.DefaultTimeLimit(level) == 0 {
 		return ChallengeSummaryDTO{}, invalidInput("difficulty must be BEGINNER, INTERMEDIATE or ADVANCED")
 	}
-	ctx, release, ok := a.challengeGeneration.begin(a.ctx)
+	ctx, release, ok := a.challengeGeneration.beginFor(a.ctx, problemID)
 	if !ok {
 		return ChallengeSummaryDTO{}, &ExerciseError{Code: exerciseCodeGenerationInProgress, Message: "a challenge is already being generated"}
 	}
@@ -1302,4 +1326,82 @@ func (a *App) ListSessionExercises(sessionID string) ([]SessionExerciseCardDTO, 
 		}
 	}
 	return dtos, nil
+}
+
+// RegisterCanonicalProblemInputDTO is the registration form. Core and the
+// scale lines are English: they are only fed to the model.
+type RegisterCanonicalProblemInputDTO struct {
+	NameEN            string   `json:"nameEn"`
+	NamePT            string   `json:"namePt"`
+	SummaryEN         string   `json:"summaryEn"`
+	SummaryPT         string   `json:"summaryPt"`
+	Level             string   `json:"level"`
+	Core              []string `json:"core"`
+	ScaleBeginner     string   `json:"scaleBeginner"`
+	ScaleIntermediate string   `json:"scaleIntermediate"`
+	ScaleAdvanced     string   `json:"scaleAdvanced"`
+}
+
+// CanonicalProblemRefDTO names a registered problem.
+type CanonicalProblemRefDTO struct {
+	ID string `json:"id"`
+}
+
+// DeletionImpactDTO is what goes with a canonical problem when it is deleted.
+type DeletionImpactDTO struct {
+	Challenges int `json:"challenges"`
+	Attempts   int `json:"attempts"`
+}
+
+// RegisterCanonicalProblem registers a canonical interview problem. A rule
+// that breaks comes back as invalid_canonical_problem with the field, a name
+// already used as canonical_problem_name_taken. See
+// specs/phases/phase-07-improve-arch-lab/04-registered-canonical-problems.md.
+func (a *App) RegisterCanonicalProblem(input RegisterCanonicalProblemInputDTO) (CanonicalProblemRefDTO, error) {
+	problem, err := a.problems.Register(a.ctx, applicationexercise.RegisterCanonicalProblemInput{
+		Name:    domainexercise.LocalizedName{EN: input.NameEN, PT: input.NamePT},
+		Summary: domainexercise.LocalizedName{EN: input.SummaryEN, PT: input.SummaryPT},
+		Level:   domainexercise.Difficulty(strings.TrimSpace(input.Level)),
+		Core:    input.Core,
+		Scale: map[domainexercise.Difficulty]string{
+			domainexercise.DifficultyBeginner:     input.ScaleBeginner,
+			domainexercise.DifficultyIntermediate: input.ScaleIntermediate,
+			domainexercise.DifficultyAdvanced:     input.ScaleAdvanced,
+		},
+	})
+	if err != nil {
+		return CanonicalProblemRefDTO{}, toExerciseError(err)
+	}
+	return CanonicalProblemRefDTO{ID: problem.ID}, nil
+}
+
+// CanonicalProblemDeletionImpact counts what deleting the problem removes with
+// it, for the confirmation dialog.
+func (a *App) CanonicalProblemDeletionImpact(id string) (DeletionImpactDTO, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return DeletionImpactDTO{}, invalidInput("problem id is required")
+	}
+	impact, err := a.problems.DeletionImpact(a.ctx, id)
+	if err != nil {
+		return DeletionImpactDTO{}, toExerciseError(err)
+	}
+	return DeletionImpactDTO{Challenges: impact.Challenges, Attempts: impact.Attempts}, nil
+}
+
+// DeleteCanonicalProblem deletes the problem with its challenges, rubrics and
+// attempts. It cannot be undone, and it is refused while a challenge of the
+// problem is being generated.
+func (a *App) DeleteCanonicalProblem(id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return invalidInput("problem id is required")
+	}
+	if a.challengeGeneration.busyWith(id) {
+		return &ExerciseError{Code: exerciseCodeProblemGenerating, Message: "a challenge of this problem is being generated"}
+	}
+	if err := a.problems.Delete(a.ctx, id); err != nil {
+		return toExerciseError(err)
+	}
+	return nil
 }

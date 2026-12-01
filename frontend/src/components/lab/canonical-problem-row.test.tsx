@@ -29,13 +29,23 @@ const attempted: CanonicalProblem = {
   ],
 }
 
-function renderRow(problem: CanonicalProblem, onStart = vi.fn(), onHistory = vi.fn()) {
+function renderRow(
+  problem: CanonicalProblem,
+  onStart = vi.fn(),
+  onHistory = vi.fn(),
+  onDelete = vi.fn(),
+) {
   render(
     <ul>
-      <CanonicalProblemRow problem={problem} onStart={onStart} onHistory={onHistory} />
+      <CanonicalProblemRow
+        problem={problem}
+        onStart={onStart}
+        onHistory={onHistory}
+        onDelete={onDelete}
+      />
     </ul>,
   )
-  return { onStart, onHistory }
+  return { onStart, onHistory, onDelete }
 }
 
 describe('CanonicalProblemRow', () => {
@@ -81,5 +91,13 @@ describe('CanonicalProblemRow', () => {
     expect(screen.getByText('Intermediate')).toBeInTheDocument()
     expect(screen.queryByText('Beginner')).not.toBeInTheDocument()
     expect(screen.queryByText('Advanced')).not.toBeInTheDocument()
+  })
+
+  it('asks to delete the problem of the row, with a name that tells the rows apart', async () => {
+    const { onDelete } = renderRow(attempted)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete URL shortener' }))
+
+    expect(onDelete).toHaveBeenCalledWith(attempted)
   })
 })

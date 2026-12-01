@@ -22,6 +22,7 @@ type historyFixture struct {
 	evaluations *domainmocks.MockEvaluationRepository
 	defense     *domainmocks.MockDefenseRepository
 	hints       *domainmocks.MockHintRepository
+	problems    *domainmocks.MockCanonicalProblemRepository
 }
 
 func newHistoryFixture(t *testing.T) *historyFixture {
@@ -34,8 +35,9 @@ func newHistoryFixture(t *testing.T) *historyFixture {
 		evaluations: domainmocks.NewMockEvaluationRepository(t),
 		defense:     domainmocks.NewMockDefenseRepository(t),
 		hints:       domainmocks.NewMockHintRepository(t),
+		problems:    domainmocks.NewMockCanonicalProblemRepository(t),
 	}
-	f.service = NewHistoryService(f.challenges, f.rubrics, f.attempts, f.submissions, f.evaluations, f.defense, f.hints)
+	f.service = NewHistoryService(f.challenges, f.rubrics, f.attempts, f.submissions, f.evaluations, f.defense, f.hints, f.problems)
 	return f
 }
 
@@ -293,6 +295,7 @@ func TestHistoryService_ListCanonicalHistory_spansTheDifficultiesNewestFirstWith
 	// Given a problem with a beginner and an advanced challenge (and a challenge of another problem), each with a finished attempt
 	f := newHistoryFixture(t)
 	ctx := context.Background()
+	f.problems.EXPECT().Find(ctx, "url-shortener").Return(domainexercise.CanonicalProblem{ID: "url-shortener"}, nil)
 	older := fixedNow.Add(time.Hour)
 	newer := fixedNow.Add(48 * time.Hour)
 	f.challenges.EXPECT().ListCanonical(ctx).Return([]domainexercise.Challenge{
@@ -322,6 +325,7 @@ func TestHistoryService_ListCanonicalHistory_spansTheDifficultiesNewestFirstWith
 func TestHistoryService_ListCanonicalHistory_noChallengeIsAnEmptyList(t *testing.T) {
 	f := newHistoryFixture(t)
 	ctx := context.Background()
+	f.problems.EXPECT().Find(ctx, "url-shortener").Return(domainexercise.CanonicalProblem{ID: "url-shortener"}, nil)
 	f.challenges.EXPECT().ListCanonical(ctx).Return(nil, nil)
 
 	items, err := f.service.ListCanonicalHistory(ctx, "url-shortener")
@@ -335,6 +339,8 @@ func TestHistoryService_ListCanonicalHistory_failsForAnUnknownProblemOrAFailingS
 	f := newHistoryFixture(t)
 	ctx := context.Background()
 	boom := errors.New("boom")
+	f.problems.EXPECT().Find(ctx, "nope").Return(domainexercise.CanonicalProblem{}, domainexercise.ErrCanonicalProblemNotFound)
+	f.problems.EXPECT().Find(ctx, "url-shortener").Return(domainexercise.CanonicalProblem{ID: "url-shortener"}, nil)
 	f.challenges.EXPECT().ListCanonical(ctx).Return(nil, boom).Once()
 	f.challenges.EXPECT().ListCanonical(ctx).Return([]domainexercise.Challenge{{ID: "c1", CanonicalProblemID: "url-shortener"}}, nil).Once()
 	f.attempts.EXPECT().ListByChallenge(ctx, "c1").Return(nil, boom)

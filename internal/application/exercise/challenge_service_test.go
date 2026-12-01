@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,12 +22,19 @@ var fixedNow = time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 
 func newTestService(t *testing.T) (*ChallengeService, *domainmocks.MockChallengeRepository, *exercisemocks.MockSessionTopicReader) {
 	t.Helper()
+	service, repo, sessions, _ := newTestServiceWithProblems(t)
+	return service, repo, sessions
+}
+
+func newTestServiceWithProblems(t *testing.T) (*ChallengeService, *domainmocks.MockChallengeRepository, *exercisemocks.MockSessionTopicReader, *domainmocks.MockCanonicalProblemRepository) {
+	t.Helper()
 	repo := domainmocks.NewMockChallengeRepository(t)
 	sessions := exercisemocks.NewMockSessionTopicReader(t)
-	service := NewChallengeService(repo, sessions)
+	problems := domainmocks.NewMockCanonicalProblemRepository(t)
+	service := NewChallengeService(repo, sessions, problems)
 	service.now = func() time.Time { return fixedNow }
 	service.newID = func() string { return "challenge-1" }
-	return service, repo, sessions
+	return service, repo, sessions, problems
 }
 
 func validInput() CreateChallengeInput {
@@ -290,8 +298,9 @@ func TestChallengeService_Create_practiceHasNoTimeLimit(t *testing.T) {
 
 func TestChallengeService_CreateCanonical_persistsAChallengeWithNoSession(t *testing.T) {
 	// Given a canonical input; the service reads no session (strict mock)
-	service, repo, _ := newTestService(t)
+	service, repo, _, problems := newTestServiceWithProblems(t)
 	ctx := context.Background()
+	problems.EXPECT().Find(ctx, "url-shortener").Return(domainexercise.CanonicalProblem{ID: "url-shortener"}, nil)
 	input := validInput()
 	input.SourceSessionID = "ignored"
 	input.Topic = "  URL Shortener "
@@ -316,7 +325,8 @@ func TestChallengeService_CreateCanonical_persistsAChallengeWithNoSession(t *tes
 }
 
 func TestChallengeService_CreateCanonical_failsForAnInvalidChallengeWithoutPersisting(t *testing.T) {
-	service, _, _ := newTestService(t)
+	service, _, _, problems := newTestServiceWithProblems(t)
+	problems.EXPECT().Find(context.Background(), "url-shortener").Return(domainexercise.CanonicalProblem{ID: "url-shortener"}, nil)
 	input := validInput()
 	input.Topic = "   "
 	input.CanonicalProblemID = "url-shortener"
@@ -331,7 +341,8 @@ func TestChallengeService_CreateCanonical_rejectsAMissingOrUnknownProblemWithout
 	// the strict repository mock fails on any Create
 	for _, problemID := range []string{"", "   ", "no-such-problem"} {
 		t.Run(fmt.Sprintf("%q", problemID), func(t *testing.T) {
-			service, _, _ := newTestService(t)
+			service, _, _, problems := newTestServiceWithProblems(t)
+			problems.EXPECT().Find(context.Background(), strings.TrimSpace(problemID)).Return(domainexercise.CanonicalProblem{}, domainexercise.ErrCanonicalProblemNotFound)
 			input := validInput()
 			input.Topic = "URL shortener"
 			input.CanonicalProblemID = problemID

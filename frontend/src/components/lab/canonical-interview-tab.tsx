@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FilterSelect } from '@/components/lab/filter-select'
 import { CanonicalProblemRow } from '@/components/lab/canonical-problem-row'
 import { StartCanonicalDialog } from '@/components/lab/start-canonical-dialog'
+import { RegisterCanonicalProblemDialog } from '@/components/lab/register-canonical-problem-dialog'
+import { DeleteCanonicalProblemDialog } from '@/components/lab/delete-canonical-problem-dialog'
 import {
   CHALLENGE_STATUSES,
   difficultyForExperience,
@@ -29,6 +31,10 @@ interface CanonicalInterviewTabProps {
   refreshToken?: number
   // A generation finished after its dialog, or this whole tab, was closed.
   onGeneratedAfterClose: () => void
+  // A problem was registered or deleted. The screen owns the refresh for the
+  // same reason as refreshToken: the operation can finish after this tab was
+  // unmounted, and the tab mounted again must still read the new list.
+  onProblemsChanged: () => void
 }
 
 // A difficulty that was never generated has not been started either.
@@ -46,15 +52,17 @@ function problemStatus(problem: CanonicalProblem): ChallengeStatus | undefined {
   return undefined
 }
 
-// The Interview tab: the fixed list of canonical problems, read with no model
-// call and no generation. See
-// specs/phases/phase-07-improve-arch-lab/03-canonical-interviews.md.
+// The Interview tab: the canonical problems the user registered, read with no
+// model call and no generation, with the actions to register and delete one.
+// See specs/phases/phase-07-improve-arch-lab/03-canonical-interviews.md and
+// 04-registered-canonical-problems.md.
 function CanonicalInterviewTab({
   experienceLevel,
   onReady,
   onHistory,
   refreshToken = 0,
   onGeneratedAfterClose,
+  onProblemsChanged,
 }: CanonicalInterviewTabProps) {
   const { t, i18n } = useTranslation()
   // The backend writes names and summaries in the profile's language, which
@@ -66,6 +74,11 @@ function CanonicalInterviewTab({
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<ChallengeStatus | ''>('')
   const [starting, setStarting] = useState<CanonicalProblem | null>(null)
+  // The number of the registration dialog being shown, so that a registration
+  // that finishes late closes only the dialog that started it.
+  const [registering, setRegistering] = useState<number | null>(null)
+  const openings = useRef(0)
+  const [deleting, setDeleting] = useState<CanonicalProblem | null>(null)
 
   // Stryker disable BooleanLiteral,BlockStatement: the flag only keeps a late answer from updating an unmounted tab.
   useEffect(() => {
@@ -86,6 +99,11 @@ function CanonicalInterviewTab({
   // Stryker restore BooleanLiteral,BlockStatement
 
   const reload = useCallback(() => setReloadToken((token) => token + 1), [])
+
+  function openRegistration() {
+    openings.current += 1
+    setRegistering(openings.current)
+  }
 
   const hasStatus = (problem: CanonicalProblem, wanted: ChallengeStatus) =>
     problem.difficulties.some((state) => effectiveStatus(state) === wanted)
@@ -120,6 +138,9 @@ function CanonicalInterviewTab({
         ) : (
           <span />
         )}
+        <Button type="button" size="sm" onClick={openRegistration}>
+          {t('canonical.newProblem')}
+        </Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -153,6 +174,14 @@ function CanonicalInterviewTab({
           </div>
         ) : !problems ? (
           <p className="text-sm text-muted-foreground">{t('canonical.loading')}</p>
+        ) : problems.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-10 text-center">
+            <p className="text-sm font-semibold text-foreground">{t('canonical.emptyTitle')}</p>
+            <p className="text-sm text-muted-foreground">{t('canonical.emptyBody')}</p>
+            <Button type="button" onClick={openRegistration}>
+              {t('canonical.registerFirst')}
+            </Button>
+          </div>
         ) : visible.length > 0 ? (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {visible.map((problem) => (
@@ -161,6 +190,7 @@ function CanonicalInterviewTab({
                 problem={problem}
                 onStart={setStarting}
                 onHistory={onHistory}
+                onDelete={setDeleting}
               />
             ))}
           </ul>
@@ -182,6 +212,25 @@ function CanonicalInterviewTab({
           </div>
         )}
       </div>
+
+      <RegisterCanonicalProblemDialog
+        open={registering !== null}
+        onClose={() => setRegistering(null)}
+        onRegistered={() => {
+          const opening = registering
+          setRegistering((current) => (current === opening ? null : current))
+          onProblemsChanged()
+        }}
+      />
+
+      <DeleteCanonicalProblemDialog
+        problem={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={(id) => {
+          setDeleting((current) => (current?.id === id ? null : current))
+          onProblemsChanged()
+        }}
+      />
 
       <StartCanonicalDialog
         problem={starting}

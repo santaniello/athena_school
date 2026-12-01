@@ -17,6 +17,9 @@ import {
   ListAttemptHistory,
   ListCanonicalHistory,
   ListCanonicalProblems,
+  RegisterCanonicalProblem,
+  CanonicalProblemDeletionImpact,
+  DeleteCanonicalProblem,
   ListChallengeCatalog,
   ListChallengeTopics,
   ListHints,
@@ -238,6 +241,43 @@ export async function generateCanonicalChallenge(
   return toGeneratedChallenge(await GenerateCanonicalChallenge(problemId, difficulty))
 }
 
+// What the user types to register a canonical problem. Core and the scale
+// lines are English: they are only fed to the model. The backend validates
+// every rule.
+export interface CanonicalProblemInput {
+  nameEn: string
+  namePt: string
+  summaryEn: string
+  summaryPt: string
+  level: ChallengeDifficulty
+  core: string[]
+  scaleBeginner: string
+  scaleIntermediate: string
+  scaleAdvanced: string
+}
+
+// Registers the problem and returns its id.
+export async function registerCanonicalProblem(input: CanonicalProblemInput): Promise<string> {
+  const registered = await RegisterCanonicalProblem(input)
+  return registered.id
+}
+
+// What deleting a problem takes with it.
+export interface DeletionImpact {
+  challenges: number
+  attempts: number
+}
+
+export async function canonicalProblemDeletionImpact(id: string): Promise<DeletionImpact> {
+  const impact = await CanonicalProblemDeletionImpact(id)
+  return { challenges: impact.challenges, attempts: impact.attempts }
+}
+
+// Deletes the problem with its challenges and attempts. It cannot be undone.
+export function deleteCanonicalProblem(id: string): Promise<void> {
+  return DeleteCanonicalProblem(id)
+}
+
 export function cancelChallengeGeneration(): Promise<void> {
   return CancelChallengeGeneration()
 }
@@ -258,6 +298,21 @@ export function exerciseErrorCode(err: unknown): string {
   return ''
 }
 
+// The field a coded error is about, as the backend names it (a canonical
+// problem's name, summary, level, core or scale), or '' when it names none.
+export function exerciseErrorField(err: unknown): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed === 'object' && parsed !== null && 'field' in parsed) {
+      return typeof parsed.field === 'string' ? parsed.field : ''
+    }
+  } catch {
+    // not JSON: not a coded error
+  }
+  return ''
+}
+
 export const ATTEMPT_IN_PROGRESS = 'attempt_in_progress'
 export const SUBMISSION_TOO_LATE = 'submission_too_late'
 export const SUBMISSION_TOO_LARGE = 'submission_too_large'
@@ -268,6 +323,9 @@ const ERROR_CODES = [
   'offer_not_found',
   'source_session_not_found',
   'generation_in_progress',
+  'canonical_problem_name_taken',
+  'canonical_problem_generating',
+  'canonical_problem_not_found',
   SUBMISSION_TOO_LARGE,
   SUBMISSION_TOO_LATE,
 ]
