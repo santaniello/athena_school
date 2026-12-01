@@ -117,3 +117,28 @@ func TestParseProblemDraft_leavesInvalidFieldsEmpty(t *testing.T) {
 	assert.Len(t, draft.Core, 5) // the domain rule rejects it on save; the user fixes it in the form
 	assert.Equal(t, "X", draft.NameEN)
 }
+
+func TestParseProblemDraft_keepsTheValidFieldsWhenAnotherHasTheWrongType(t *testing.T) {
+	draft, err := parseProblemDraft(`{"nameEn":"Rate limiter","level":42,"core":["a",7," b "],"summaryEn":null,"scaleAdvanced":{"x":1}}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, "Rate limiter", draft.NameEN)
+	assert.Empty(t, draft.Level)
+	assert.Equal(t, []string{"a", "b"}, draft.Core)
+	assert.Empty(t, draft.SummaryEN)
+	assert.Empty(t, draft.ScaleAdvanced)
+}
+
+func TestParseProblemDraft_coreThatIsNotAnArrayIsEmpty(t *testing.T) {
+	draft, err := parseProblemDraft(`{"nameEn":"X","core":"a, b"}`)
+
+	require.NoError(t, err)
+	assert.Equal(t, "X", draft.NameEN)
+	assert.Empty(t, draft.Core)
+}
+
+func TestParseProblemDraft_aJSONArrayIsInvalid(t *testing.T) {
+	_, err := parseProblemDraft(`["a"]`)
+
+	assert.ErrorIs(t, err, ErrInvalidGeneration)
+}

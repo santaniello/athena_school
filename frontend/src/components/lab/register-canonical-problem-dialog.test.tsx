@@ -269,4 +269,40 @@ describe('RegisterCanonicalProblemDialog', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(cancelChallengeGeneration).not.toHaveBeenCalled()
   })
+
+  it('Cancel calls the backend and the answer of that fill never replaces the typed text', async () => {
+    const user = userEvent.setup()
+    let answer: (value: typeof draft) => void = () => {}
+    vi.mocked(draftCanonicalProblem).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    renderDialog()
+    await user.type(screen.getByLabelText('Name (English)'), 'Mine')
+    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+    await user.click(screen.getByRole('button', { name: 'Fill the form' }))
+
+    // The first Cancel is the one of the fill; the second closes the dialog.
+    await user.click(screen.getAllByRole('button', { name: 'Cancel' })[0])
+    expect(cancelChallengeGeneration).toHaveBeenCalledOnce()
+    answer(draft)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fill the form' })).toBeEnabled())
+    expect(screen.getByLabelText('Name (English)')).toHaveValue('Mine')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('leaves the level empty when the draft has no valid level', async () => {
+    const user = userEvent.setup()
+    vi.mocked(draftCanonicalProblem).mockResolvedValueOnce({ ...draft, level: '' })
+    renderDialog()
+    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+
+    await user.click(screen.getByRole('button', { name: 'Fill the form' }))
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Level' })).toHaveTextContent('Choose a level'),
+    )
+  })
 })

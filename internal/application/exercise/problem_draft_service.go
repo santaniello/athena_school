@@ -139,42 +139,45 @@ func buildProblemDraftPrompt(name, reference string) []domainllm.Message {
 	}
 }
 
-type problemDraftOutput struct {
-	NameEN            string   `json:"nameEn"`
-	NamePT            string   `json:"namePt"`
-	SummaryEN         string   `json:"summaryEn"`
-	SummaryPT         string   `json:"summaryPt"`
-	Level             string   `json:"level"`
-	Core              []string `json:"core"`
-	ScaleBeginner     string   `json:"scaleBeginner"`
-	ScaleIntermediate string   `json:"scaleIntermediate"`
-	ScaleAdvanced     string   `json:"scaleAdvanced"`
-}
-
 // parseProblemDraft reads the model's answer without enforcing the registration
-// rules: whatever fits is kept, the rest is left empty for the user.
+// rules: whatever fits is kept, the rest is left empty for the user. A field of
+// the wrong type is dropped alone; only an answer that is not a JSON object
+// fails.
 func parseProblemDraft(content string) (ProblemDraft, error) {
-	var out problemDraftOutput
-	if err := json.Unmarshal([]byte(llmprompt.StripCodeFence(content)), &out); err != nil {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(llmprompt.StripCodeFence(content)), &fields); err != nil {
 		return ProblemDraft{}, fmt.Errorf("%w: reading the problem draft JSON: %w", ErrInvalidGeneration, err)
 	}
 	draft := ProblemDraft{
-		NameEN:            strings.TrimSpace(out.NameEN),
-		NamePT:            strings.TrimSpace(out.NamePT),
-		SummaryEN:         strings.TrimSpace(out.SummaryEN),
-		SummaryPT:         strings.TrimSpace(out.SummaryPT),
-		ScaleBeginner:     strings.TrimSpace(out.ScaleBeginner),
-		ScaleIntermediate: strings.TrimSpace(out.ScaleIntermediate),
-		ScaleAdvanced:     strings.TrimSpace(out.ScaleAdvanced),
+		NameEN:            draftText(fields["nameEn"]),
+		NamePT:            draftText(fields["namePt"]),
+		SummaryEN:         draftText(fields["summaryEn"]),
+		SummaryPT:         draftText(fields["summaryPt"]),
+		ScaleBeginner:     draftText(fields["scaleBeginner"]),
+		ScaleIntermediate: draftText(fields["scaleIntermediate"]),
+		ScaleAdvanced:     draftText(fields["scaleAdvanced"]),
 	}
-	switch level := domainexercise.Difficulty(strings.ToUpper(strings.TrimSpace(out.Level))); level {
+	switch level := domainexercise.Difficulty(strings.ToUpper(draftText(fields["level"]))); level {
 	case domainexercise.DifficultyBeginner, domainexercise.DifficultyIntermediate, domainexercise.DifficultyAdvanced:
 		draft.Level = level
 	}
-	for _, line := range out.Core {
-		if line = strings.TrimSpace(line); line != "" {
-			draft.Core = append(draft.Core, line)
+	var lines []json.RawMessage
+	if json.Unmarshal(fields["core"], &lines) == nil {
+		for _, raw := range lines {
+			if line := draftText(raw); line != "" {
+				draft.Core = append(draft.Core, line)
+			}
 		}
 	}
 	return draft, nil
+}
+
+// draftText reads a JSON string and trims it; anything else (absent, null, a
+// number, an object) is empty.
+func draftText(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		return ""
+	}
+	return strings.TrimSpace(text)
 }

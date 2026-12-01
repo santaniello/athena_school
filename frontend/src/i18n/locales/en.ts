@@ -145,6 +145,7 @@ export const en = {
       scaleBeginner: 'Scale: beginner',
       scaleIntermediate: 'Scale: intermediate',
       scaleAdvanced: 'Scale: advanced',
+      levelPlaceholder: 'Choose a level',
       hints: {
         assistName: 'e.g. Rate limiter',
         assistUrl: 'e.g. https://example.com/design-a-rate-limiter',

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Loader2, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -67,7 +67,7 @@ function RegisterContent({
   const [namePt, setNamePt] = useState('')
   const [summaryEn, setSummaryEn] = useState('')
   const [summaryPt, setSummaryPt] = useState('')
-  const [level, setLevel] = useState<ChallengeDifficulty>('INTERMEDIATE')
+  const [level, setLevel] = useState<ChallengeDifficulty | ''>('INTERMEDIATE')
   const [core, setCore] = useState<string[]>(Array(CORE_LINES).fill(''))
   const [scaleBeginner, setScaleBeginner] = useState('')
   const [scaleIntermediate, setScaleIntermediate] = useState('')
@@ -77,6 +77,9 @@ function RegisterContent({
   const [referenceName, setReferenceName] = useState('')
   const [referenceUrl, setReferenceUrl] = useState('')
   const [filling, setFilling] = useState(false)
+  // Set when Cancel is clicked: the answer of that fill must not replace the fields,
+  // even if it arrives before the backend noticed the cancellation.
+  const fillCancelled = useRef(false)
   const [referenceUnread, setReferenceUnread] = useState(false)
 
   const invalid = (...fields: string[]) =>
@@ -95,14 +98,17 @@ function RegisterContent({
   async function handleFill() {
     setError(null)
     setReferenceUnread(false)
+    fillCancelled.current = false
     setFilling(true)
     try {
       const draft = await draftCanonicalProblem(referenceName, referenceUrl)
+      if (fillCancelled.current) return
       setNameEn(draft.nameEn)
       setNamePt(draft.namePt)
       setSummaryEn(draft.summaryEn)
       setSummaryPt(draft.summaryPt)
-      if (draft.level) setLevel(draft.level)
+      // An invalid level stays empty for the user to choose (spec 7.5 decision 3).
+      setLevel(draft.level)
       setCore(
         Array.from(
           { length: Math.max(CORE_LINES, draft.core.length) },
@@ -114,7 +120,7 @@ function RegisterContent({
       setScaleAdvanced(draft.scaleAdvanced)
       setReferenceUnread(draft.referenceUnread)
     } catch (err) {
-      if (exerciseErrorCode(err) !== 'cancelled')
+      if (!fillCancelled.current && exerciseErrorCode(err) !== 'cancelled')
         setError({ message: exerciseErrorMessage(err), field: '' })
     } finally {
       setFilling(false)
@@ -180,7 +186,10 @@ function RegisterContent({
             <Button
               type="button"
               variant="outline"
-              onClick={() => void cancelChallengeGeneration()}
+              onClick={() => {
+                fillCancelled.current = true
+                void cancelChallengeGeneration()
+              }}
             >
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               {t('canonical.form.assist.cancel')}
@@ -250,7 +259,7 @@ function RegisterContent({
                 aria-invalid={invalid('level')}
                 className="w-full"
               >
-                <SelectValue />
+                <SelectValue placeholder={t('canonical.form.levelPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
                 {CHALLENGE_DIFFICULTIES.map((value) => (

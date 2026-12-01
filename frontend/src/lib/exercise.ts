@@ -250,7 +250,8 @@ export interface CanonicalProblemInput {
   namePt: string
   summaryEn: string
   summaryPt: string
-  level: ChallengeDifficulty
+  // '' when none was chosen: the backend refuses it and names the field.
+  level: ChallengeDifficulty | ''
   core: string[]
   scaleBeginner: string
   scaleIntermediate: string

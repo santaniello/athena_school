@@ -146,6 +146,7 @@ export const pt: LabResources = {
       scaleBeginner: 'Escala: iniciante',
       scaleIntermediate: 'Escala: intermediário',
       scaleAdvanced: 'Escala: avançado',
+      levelPlaceholder: 'Escolha um nível',
       hints: {
         assistName: 'Ex.: Rate limiter',
         assistUrl: 'Ex.: https://example.com/design-a-rate-limiter',
