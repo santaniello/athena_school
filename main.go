@@ -256,6 +256,7 @@ func main() {
 		desktop.WithSessionExerciseService(sessionExerciseService),
 		desktop.WithCatalogService(challengeCatalog),
 		desktop.WithCanonicalProblemService(applicationexercise.NewCanonicalProblemService(problemRepo)),
+		desktop.WithProblemDraftService(applicationexercise.NewProblemDraftService(webfetch.New(), llmClient)),
 		desktop.WithSessionLister(sessionService),
 		desktop.WithQuizGenerationService(quizGenerationService),
 		desktop.WithQuizService(quizService),

@@ -144,6 +144,15 @@ export const en = {
       scaleBeginner: 'Scale: beginner',
       scaleIntermediate: 'Scale: intermediate',
       scaleAdvanced: 'Scale: advanced',
+      assist: {
+        title: 'Fill with AI',
+        hint: 'Optional. Give the name and, if you have one, a link to an article. The model fills the form below; review every field before registering.',
+        name: 'Problem name',
+        url: 'Reference link (optional)',
+        fill: 'Fill the form',
+        cancel: 'Cancel',
+        unread: 'Could not read the link. The form was filled from the name alone.',
+      },
       submit: 'Register',
       fieldErrors: {
         name: 'Both names are required.',

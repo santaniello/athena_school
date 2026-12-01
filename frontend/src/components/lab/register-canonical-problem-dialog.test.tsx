@@ -1,12 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { registerCanonicalProblem } from '@/lib/exercise'
+import {
+  cancelChallengeGeneration,
+  draftCanonicalProblem,
+  registerCanonicalProblem,
+} from '@/lib/exercise'
 import { RegisterCanonicalProblemDialog } from './register-canonical-problem-dialog'
 
 vi.mock('@/lib/exercise', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/exercise')>()
-  return { ...original, registerCanonicalProblem: vi.fn() }
+  return {
+    ...original,
+    registerCanonicalProblem: vi.fn(),
+    draftCanonicalProblem: vi.fn(),
+    cancelChallengeGeneration: vi.fn(),
+  }
 })
 
 function renderDialog(open = true) {
@@ -187,5 +196,73 @@ describe('RegisterCanonicalProblemDialog', () => {
 
     expect(props.onClose).toHaveBeenCalled()
     expect(registerCanonicalProblem).not.toHaveBeenCalled()
+  })
+
+  const draft = {
+    nameEn: 'Rate limiter',
+    namePt: 'Limitador de taxa',
+    summaryEn: 'Limits calls.',
+    summaryPt: 'Limita chamadas.',
+    level: 'ADVANCED' as const,
+    core: ['Reject excess calls', 'Per-client limits'],
+    scaleBeginner: '1k rps',
+    scaleIntermediate: '100k rps',
+    scaleAdvanced: '10M rps',
+    referenceUnread: false,
+  }
+
+  it('fills the form from the draft, keeps every field editable and registers the edit', async () => {
+    const user = userEvent.setup()
+    vi.mocked(draftCanonicalProblem).mockResolvedValueOnce(draft)
+    vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+    renderDialog()
+    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+    await user.type(screen.getByLabelText('Reference link (optional)'), 'https://x.test')
+
+    await user.click(screen.getByRole('button', { name: 'Fill the form' }))
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Name (Portuguese)')).toHaveValue('Limitador de taxa'),
+    )
+    expect(draftCanonicalProblem).toHaveBeenCalledWith('Rate limiter', 'https://x.test')
+    expect(screen.getByLabelText('Level')).toHaveValue('ADVANCED')
+    expect(screen.getByLabelText('Core 2')).toHaveValue('Per-client limits')
+    await user.clear(screen.getByLabelText('Scale: advanced'))
+    await user.type(screen.getByLabelText('Scale: advanced'), 'edited')
+    await user.click(screen.getByRole('button', { name: 'Register' }))
+    await waitFor(() =>
+      expect(registerCanonicalProblem).toHaveBeenCalledWith(
+        expect.objectContaining({ scaleAdvanced: 'edited', level: 'ADVANCED' }),
+      ),
+    )
+  })
+
+  it('needs a name to fill and warns when the link was not read', async () => {
+    const user = userEvent.setup()
+    vi.mocked(draftCanonicalProblem).mockResolvedValueOnce({ ...draft, referenceUnread: true })
+    renderDialog()
+    expect(screen.getByRole('button', { name: 'Fill the form' })).toBeDisabled()
+
+    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+    await user.click(screen.getByRole('button', { name: 'Fill the form' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not read the link')
+  })
+
+  it('cancels a fill in flight and keeps what was typed', async () => {
+    const user = userEvent.setup()
+    vi.mocked(draftCanonicalProblem).mockRejectedValueOnce(
+      new Error(JSON.stringify({ code: 'cancelled', message: 'cancelled' })),
+    )
+    renderDialog()
+    await user.type(screen.getByLabelText('Name (English)'), 'Mine')
+    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+
+    await user.click(screen.getByRole('button', { name: 'Fill the form' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fill the form' })).toBeEnabled())
+    expect(screen.getByLabelText('Name (English)')).toHaveValue('Mine')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(cancelChallengeGeneration).not.toHaveBeenCalled()
   })
 })

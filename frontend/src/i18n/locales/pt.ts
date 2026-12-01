@@ -145,6 +145,15 @@ export const pt: LabResources = {
       scaleBeginner: 'Escala: iniciante',
       scaleIntermediate: 'Escala: intermediário',
       scaleAdvanced: 'Escala: avançado',
+      assist: {
+        title: 'Preencher com IA',
+        hint: 'Opcional. Informe o nome e, se tiver, o link de um artigo. O modelo preenche o formulário abaixo; revise cada campo antes de cadastrar.',
+        name: 'Nome do problema',
+        url: 'Link de referência (opcional)',
+        fill: 'Preencher o formulário',
+        cancel: 'Cancelar',
+        unread: 'Não foi possível ler o link. O formulário foi preenchido só com o nome.',
+      },
       submit: 'Cadastrar',
       fieldErrors: {
         name: 'Os dois nomes são obrigatórios.',

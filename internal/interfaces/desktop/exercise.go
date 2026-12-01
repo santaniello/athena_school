@@ -47,6 +47,17 @@ type canonicalProblemManager interface {
 	Delete(ctx context.Context, id string) error
 }
 
+// problemDrafter is the use case behind DraftCanonicalProblem (spec 7.5).
+type problemDrafter interface {
+	Draft(ctx context.Context, name, rawURL string) (applicationexercise.ProblemDraft, error)
+}
+
+// WithProblemDraftService wires the assisted registration of a canonical
+// problem.
+func WithProblemDraftService(drafter problemDrafter) Option {
+	return func(a *App) { a.problemDrafter = drafter }
+}
+
 // WithCanonicalProblemService wires the registration and deletion of the
 // canonical problems.
 func WithCanonicalProblemService(manager canonicalProblemManager) Option {
@@ -266,6 +277,8 @@ func toExerciseError(err error) *ExerciseError {
 		return &ExerciseError{Code: exerciseCodeProblemNotFound, Message: "canonical problem not found"}
 	case errors.Is(err, applicationexercise.ErrInterviewNotGeneratedFromSession):
 		return &ExerciseError{Code: exerciseCodeInvalidInput, Message: "an interview is not generated from a session"}
+	case errors.Is(err, applicationexercise.ErrProblemNameRequired):
+		return &ExerciseError{Code: exerciseCodeInvalidInput, Message: "problem name is required"}
 	case errors.Is(err, domainexercise.ErrOfferPending):
 		return &ExerciseError{Code: exerciseCodeOfferPending, Message: "an exercise offer is already pending"}
 	case errors.Is(err, context.Canceled):
@@ -1340,6 +1353,49 @@ type RegisterCanonicalProblemInputDTO struct {
 	ScaleBeginner     string   `json:"scaleBeginner"`
 	ScaleIntermediate string   `json:"scaleIntermediate"`
 	ScaleAdvanced     string   `json:"scaleAdvanced"`
+}
+
+// ProblemDraftDTO is the model's proposal for the registration form. Every
+// field may be empty; the user reviews and edits all of them.
+type ProblemDraftDTO struct {
+	NameEN            string   `json:"nameEn"`
+	NamePT            string   `json:"namePt"`
+	SummaryEN         string   `json:"summaryEn"`
+	SummaryPT         string   `json:"summaryPt"`
+	Level             string   `json:"level"`
+	Core              []string `json:"core"`
+	ScaleBeginner     string   `json:"scaleBeginner"`
+	ScaleIntermediate string   `json:"scaleIntermediate"`
+	ScaleAdvanced     string   `json:"scaleAdvanced"`
+	// ReferenceUnread is true when the link could not be read and the draft
+	// comes from the name alone.
+	ReferenceUnread bool `json:"referenceUnread"`
+}
+
+// DraftCanonicalProblem proposes the registration form of a problem from its
+// name and an optional reference link, with one model call. It stores nothing.
+// It shares the one-generation-at-a-time slot and CancelChallengeGeneration
+// with the challenge generation. See
+// specs/phases/phase-07-improve-arch-lab/05-assisted-problem-registration.md.
+func (a *App) DraftCanonicalProblem(name, referenceURL string) (ProblemDraftDTO, error) {
+	if strings.TrimSpace(name) == "" {
+		return ProblemDraftDTO{}, invalidInput("problem name is required")
+	}
+	ctx, release, ok := a.challengeGeneration.begin(a.ctx)
+	if !ok {
+		return ProblemDraftDTO{}, &ExerciseError{Code: exerciseCodeGenerationInProgress, Message: "a challenge is already being generated"}
+	}
+	defer release()
+	draft, err := a.problemDrafter.Draft(ctx, name, referenceURL)
+	if err != nil {
+		return ProblemDraftDTO{}, toExerciseError(err)
+	}
+	return ProblemDraftDTO{
+		NameEN: draft.NameEN, NamePT: draft.NamePT, SummaryEN: draft.SummaryEN, SummaryPT: draft.SummaryPT,
+		Level: string(draft.Level), Core: draft.Core,
+		ScaleBeginner: draft.ScaleBeginner, ScaleIntermediate: draft.ScaleIntermediate, ScaleAdvanced: draft.ScaleAdvanced,
+		ReferenceUnread: draft.ReferenceUnread,
+	}, nil
 }
 
 // CanonicalProblemRefDTO names a registered problem.

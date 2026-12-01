@@ -1,7 +1,7 @@
 # Phase 7.5 — Assisted Problem Registration
 
-> **Status: draft, not designed.** Only the direction below was discussed. Every open question must
-> be settled in a design session before this is implemented.
+> **Status: designed and implemented.** The open questions were settled in a design session; see
+> Decisions.
 
 ## Goal
 
@@ -21,10 +21,24 @@ the registration form and the user reviews it before saving.
 - The model knows the classic problems; the link is optional grounding, not the source of truth.
   Links found in public lists are often paywalled or shortened (`bit.ly`) and may fail to fetch.
 
-## Open questions
+## Decisions
 
-- Is the fetched reference text stored with the problem (`reference_url`, `reference_md`)? If so,
-  does it feed the generation of challenges, the evaluation, or neither?
-- What happens when the link fails to fetch: fall back to the name alone, or stop and tell the user?
-- Cost and progress: one model call per fill; cancel behavior while it runs.
-- Does the model's output go through the 7.4 validation as-is, or is it repaired first?
+1. **The reference is not stored.** The fetched page only grounds the model for one fill and is
+   discarded. No new column; a problem stays exactly the 7.4 fields.
+2. **A link that fails does not stop the fill.** Any fetch failure (invalid, blocked, paywalled,
+   empty) falls back to the name alone and the form shows a notice ("could not read the link").
+   A cancelled context still fails. The page text is capped at 20,000 characters.
+3. **No repair.** The answer is parsed leniently (code fence stripped): what fits is kept, an invalid
+   level or missing field is left empty, and the 7.4 constructor validates only on **Register**, so
+   field errors appear as in 7.4. An answer that is not JSON fails with `invalid_generation`.
+4. **One model call per fill, in the existing generation slot.** `DraftCanonicalProblem` takes the
+   slot of the challenge generation (so it cannot run with one) and `CancelChallengeGeneration`
+   cancels it. While it runs the button becomes **Cancel**; a cancelled fill leaves the form as the
+   user had it. Nothing is stored by a fill.
+
+## Implementation
+
+`ProblemDraftService` (`internal/application/exercise`) takes `web.Fetcher` and `llm.Provider`,
+untrusted text goes in escaped tags like the other prompts. The binding is
+`App.DraftCanonicalProblem(name, url)`; the registration dialog gains a "Fill with AI" section
+(name, optional link) that fills every field, all editable.

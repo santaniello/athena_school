@@ -90,6 +90,10 @@ export function DownloadExampleNote() {
   return window['go']['desktop']['App']['DownloadExampleNote']();
 }
 
+export function DraftCanonicalProblem(arg1, arg2) {
+  return window['go']['desktop']['App']['DraftCanonicalProblem'](arg1, arg2);
+}
+
 export function EvaluateAttempt(arg1) {
   return window['go']['desktop']['App']['EvaluateAttempt'](arg1);
 }

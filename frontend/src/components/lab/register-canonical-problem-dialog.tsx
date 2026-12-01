@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -13,6 +13,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   CHALLENGE_DIFFICULTIES,
+  cancelChallengeGeneration,
+  draftCanonicalProblem,
   difficultyLabel,
   exerciseErrorCode,
   exerciseErrorField,
@@ -65,6 +67,10 @@ function RegisterContent({
   const [scaleAdvanced, setScaleAdvanced] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<FormError | null>(null)
+  const [referenceName, setReferenceName] = useState('')
+  const [referenceUrl, setReferenceUrl] = useState('')
+  const [filling, setFilling] = useState(false)
+  const [referenceUnread, setReferenceUnread] = useState(false)
 
   const invalid = (...fields: string[]) =>
     error && fields.includes(error.field) ? true : undefined
@@ -75,6 +81,37 @@ function RegisterContent({
       return { message: t(`canonical.form.fieldErrors.${field}`), field }
     }
     return { message: exerciseErrorMessage(err), field }
+  }
+
+  // Fills every field from the model's draft. The user reviews and edits all of
+  // it before saving; a cancelled fill leaves what was typed untouched.
+  async function handleFill() {
+    setError(null)
+    setReferenceUnread(false)
+    setFilling(true)
+    try {
+      const draft = await draftCanonicalProblem(referenceName, referenceUrl)
+      setNameEn(draft.nameEn)
+      setNamePt(draft.namePt)
+      setSummaryEn(draft.summaryEn)
+      setSummaryPt(draft.summaryPt)
+      if (draft.level) setLevel(draft.level)
+      setCore(
+        Array.from(
+          { length: Math.max(CORE_LINES, draft.core.length) },
+          (_, i) => draft.core[i] ?? '',
+        ),
+      )
+      setScaleBeginner(draft.scaleBeginner)
+      setScaleIntermediate(draft.scaleIntermediate)
+      setScaleAdvanced(draft.scaleAdvanced)
+      setReferenceUnread(draft.referenceUnread)
+    } catch (err) {
+      if (exerciseErrorCode(err) !== 'cancelled')
+        setError({ message: exerciseErrorMessage(err), field: '' })
+    } finally {
+      setFilling(false)
+    }
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -110,6 +147,52 @@ function RegisterContent({
           <DialogTitle>{t('canonical.form.title')}</DialogTitle>
           <DialogDescription>{t('canonical.form.description')}</DialogDescription>
         </DialogHeader>
+
+        <section
+          aria-label={t('canonical.form.assist.title')}
+          className="space-y-2 rounded-lg border p-3"
+        >
+          <p className="text-xs text-muted-foreground">{t('canonical.form.assist.hint')}</p>
+          <TextField
+            id="problem-reference-name"
+            label={t('canonical.form.assist.name')}
+            value={referenceName}
+            onChange={setReferenceName}
+            invalid={undefined}
+          />
+          <TextField
+            id="problem-reference-url"
+            label={t('canonical.form.assist.url')}
+            value={referenceUrl}
+            onChange={setReferenceUrl}
+            invalid={undefined}
+          />
+          {filling ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void cancelChallengeGeneration()}
+            >
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              {t('canonical.form.assist.cancel')}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving || referenceName.trim() === ''}
+              onClick={() => void handleFill()}
+            >
+              <Sparkles className="size-4" aria-hidden="true" />
+              {t('canonical.form.assist.fill')}
+            </Button>
+          )}
+          {referenceUnread && (
+            <p role="status" className="text-xs text-muted-foreground">
+              {t('canonical.form.assist.unread')}
+            </p>
+          )}
+        </section>
 
         <form
           id="register-canonical-problem"
@@ -211,7 +294,7 @@ function RegisterContent({
           <Button type="button" variant="outline" onClick={onClose}>
             {t('common.cancel')}
           </Button>
-          <Button type="submit" form="register-canonical-problem" disabled={saving}>
+          <Button type="submit" form="register-canonical-problem" disabled={saving || filling}>
             {saving && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
             {t('canonical.form.submit')}
           </Button>
