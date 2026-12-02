@@ -169,6 +169,14 @@ export const pt: LabResources = {
         cancel: 'Cancelar',
         unread: 'Não foi possível ler o link. O formulário foi preenchido só com o nome.',
       },
+      generate: {
+        saved: 'Problema salvo. Gerando o desafio {{level}}. Isso pode levar um minuto…',
+        savedNotGenerated:
+          'Problema salvo, mas o desafio não foi gerado. Ele será gerado quando você iniciá-lo.',
+        skipped:
+          'Problema salvo. Outra geração está em andamento, então o desafio será gerado quando você iniciá-lo.',
+        cancel: 'Cancelar geração',
+      },
       submit: 'Cadastrar',
       fieldErrors: {
         name: 'Os dois nomes são obrigatórios.',

@@ -167,6 +167,14 @@ export const en = {
         cancel: 'Cancel',
         unread: 'Could not read the link. The form was filled from the name alone.',
       },
+      generate: {
+        saved: 'Problem saved. Generating the {{level}} challenge. This can take a minute…',
+        savedNotGenerated:
+          'Problem saved, but its challenge was not generated. It will be generated when you start it.',
+        skipped:
+          'Problem saved. Another generation is running, so its challenge will be generated when you start it.',
+        cancel: 'Cancel generation',
+      },
       submit: 'Register',
       fieldErrors: {
         name: 'Both names are required.',
