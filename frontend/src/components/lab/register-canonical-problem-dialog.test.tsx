@@ -27,7 +27,10 @@ function renderDialog(open = true) {
 }
 
 async function fill(user: ReturnType<typeof userEvent.setup>, label: string, value: string) {
-  await user.type(screen.getByLabelText(label), value)
+  // Paste, not type: one event per field instead of one per character keeps the
+  // suite, and the mutation run that repeats it for every mutant, fast.
+  await user.click(screen.getByLabelText(label))
+  await user.paste(value)
 }
 
 async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
@@ -234,8 +237,8 @@ describe('RegisterCanonicalProblemDialog', () => {
     vi.mocked(draftCanonicalProblem).mockResolvedValueOnce(draft)
     vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
     renderDialog()
-    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
-    await user.type(screen.getByLabelText('Reference link (optional)'), 'https://x.test')
+    await fill(user, 'Problem name', 'Rate limiter')
+    await fill(user, 'Reference link (optional)', 'https://x.test')
 
     await user.click(screen.getByRole('button', { name: 'Fill the form' }))
 
@@ -246,7 +249,7 @@ describe('RegisterCanonicalProblemDialog', () => {
     expect(screen.getByRole('combobox', { name: 'Level' })).toHaveTextContent('Advanced')
     expect(screen.getByLabelText('Core 2')).toHaveValue('Per-client limits')
     await user.clear(screen.getByLabelText('Scale: advanced'))
-    await user.type(screen.getByLabelText('Scale: advanced'), 'edited')
+    await fill(user, 'Scale: advanced', 'edited')
     await user.click(screen.getByRole('button', { name: 'Register' }))
     await waitFor(() =>
       expect(registerCanonicalProblem).toHaveBeenCalledWith(
@@ -261,7 +264,7 @@ describe('RegisterCanonicalProblemDialog', () => {
     renderDialog()
     expect(screen.getByRole('button', { name: 'Fill the form' })).toBeDisabled()
 
-    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+    await fill(user, 'Problem name', 'Rate limiter')
     await user.click(screen.getByRole('button', { name: 'Fill the form' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('Could not read the link')
@@ -273,8 +276,8 @@ describe('RegisterCanonicalProblemDialog', () => {
       new Error(JSON.stringify({ code: 'cancelled', message: 'cancelled' })),
     )
     renderDialog()
-    await user.type(screen.getByLabelText('Name (English)'), 'Mine')
-    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+    await fill(user, 'Name (English)', 'Mine')
+    await fill(user, 'Problem name', 'Rate limiter')
 
     await user.click(screen.getByRole('button', { name: 'Fill the form' }))
 
@@ -293,8 +296,8 @@ describe('RegisterCanonicalProblemDialog', () => {
       }),
     )
     renderDialog()
-    await user.type(screen.getByLabelText('Name (English)'), 'Mine')
-    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+    await fill(user, 'Name (English)', 'Mine')
+    await fill(user, 'Problem name', 'Rate limiter')
     await user.click(screen.getByRole('button', { name: 'Fill the form' }))
 
     // The first Cancel is the one of the fill; the second closes the dialog.
@@ -311,7 +314,7 @@ describe('RegisterCanonicalProblemDialog', () => {
     const user = userEvent.setup()
     vi.mocked(draftCanonicalProblem).mockResolvedValueOnce({ ...draft, level: '' })
     renderDialog()
-    await user.type(screen.getByLabelText('Problem name'), 'Rate limiter')
+    await fill(user, 'Problem name', 'Rate limiter')
 
     await user.click(screen.getByRole('button', { name: 'Fill the form' }))
 
