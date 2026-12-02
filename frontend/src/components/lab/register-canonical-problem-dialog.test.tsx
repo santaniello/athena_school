@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import {
   cancelChallengeGeneration,
   draftCanonicalProblem,
+  generateCanonicalChallenge,
   registerCanonicalProblem,
 } from '@/lib/exercise'
 import { RegisterCanonicalProblemDialog } from './register-canonical-problem-dialog'
@@ -13,6 +14,7 @@ vi.mock('@/lib/exercise', async (importOriginal) => {
   return {
     ...original,
     registerCanonicalProblem: vi.fn(),
+    generateCanonicalChallenge: vi.fn(),
     draftCanonicalProblem: vi.fn(),
     cancelChallengeGeneration: vi.fn(),
   }
@@ -40,8 +42,20 @@ async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
   await fill(user, 'Scale: advanced', 'large')
 }
 
+const generated = {
+  id: 'c1',
+  kind: 'INTERVIEW',
+  title: 'URL shortener',
+  topic: 'URL shortener',
+  difficulty: 'INTERMEDIATE',
+  timeLimitMinutes: 45,
+}
+
 describe('RegisterCanonicalProblemDialog', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(generateCanonicalChallenge).mockResolvedValue(generated)
+  })
 
   it('renders nothing while closed', () => {
     renderDialog(false)
@@ -304,5 +318,130 @@ describe('RegisterCanonicalProblemDialog', () => {
     await waitFor(() =>
       expect(screen.getByRole('combobox', { name: 'Level' })).toHaveTextContent('Choose a level'),
     )
+  })
+
+  describe('generating the challenge on save (spec 7.6)', () => {
+    async function submitValid(user: ReturnType<typeof userEvent.setup>) {
+      await fillValidForm(user)
+      await user.click(screen.getByRole('button', { name: 'Register' }))
+    }
+
+    it('generates the challenge at the problem level and closes when it is done', async () => {
+      const user = userEvent.setup()
+      vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+      const props = renderDialog()
+      await fillValidForm(user)
+      await user.click(screen.getByRole('combobox', { name: 'Level' }))
+      await user.click(await screen.findByRole('option', { name: 'Advanced' }))
+
+      await user.click(screen.getByRole('button', { name: 'Register' }))
+
+      await waitFor(() => expect(props.onRegistered).toHaveBeenCalledOnce())
+      expect(generateCanonicalChallenge).toHaveBeenCalledWith('p1', 'ADVANCED')
+      expect(props.onClose).not.toHaveBeenCalled()
+    })
+
+    it('shows the progress with a cancel while generating and blocks a second register', async () => {
+      const user = userEvent.setup()
+      vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+      let done: (value: typeof generated) => void = () => {}
+      vi.mocked(generateCanonicalChallenge).mockReturnValueOnce(
+        new Promise((resolve) => (done = resolve)),
+      )
+      const props = renderDialog()
+
+      await submitValid(user)
+
+      expect(await screen.findByRole('status')).toHaveTextContent('Problem saved')
+      expect(screen.getByRole('button', { name: 'Register' })).toBeDisabled()
+      expect(screen.getByLabelText('Name (English)')).toBeDisabled()
+      expect(props.onRegistered).not.toHaveBeenCalled()
+      done(generated)
+      await waitFor(() => expect(props.onRegistered).toHaveBeenCalled())
+    })
+
+    it('cancel stops only the generation: the problem stays and the screen is told', async () => {
+      const user = userEvent.setup()
+      vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+      let stop: (err: Error) => void = () => {}
+      vi.mocked(generateCanonicalChallenge).mockReturnValueOnce(
+        new Promise((_, reject) => (stop = reject)),
+      )
+      vi.mocked(cancelChallengeGeneration).mockImplementationOnce(async () =>
+        stop(new Error(JSON.stringify({ code: 'cancelled', message: 'cancelled' }))),
+      )
+      const props = renderDialog()
+      await submitValid(user)
+
+      await user.click(await screen.findByRole('button', { name: 'Cancel generation' }))
+
+      expect(cancelChallengeGeneration).toHaveBeenCalledOnce()
+      await waitFor(() => expect(props.onRegistered).toHaveBeenCalledOnce())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('keeps the dialog open with the error and the saved note when the generation fails', async () => {
+      const user = userEvent.setup()
+      vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+      vi.mocked(generateCanonicalChallenge).mockRejectedValueOnce(new Error('boom'))
+      const props = renderDialog()
+
+      await submitValid(user)
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Something went wrong. Please try again.')
+      expect(screen.getByRole('status')).toHaveTextContent('Problem saved')
+      expect(props.onRegistered).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Register' })).toBeDisabled()
+
+      await user.click(screen.getAllByRole('button', { name: 'Close' })[0])
+
+      expect(props.onRegistered).toHaveBeenCalledOnce()
+      expect(props.onClose).not.toHaveBeenCalled()
+      expect(cancelChallengeGeneration).not.toHaveBeenCalled()
+    })
+
+    it('skips the generation with a note when another one is running', async () => {
+      const user = userEvent.setup()
+      vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+      vi.mocked(generateCanonicalChallenge).mockRejectedValueOnce(
+        new Error(JSON.stringify({ code: 'generation_in_progress', message: 'm' })),
+      )
+      const props = renderDialog()
+
+      await submitValid(user)
+
+      expect(await screen.findByRole('status')).toHaveTextContent('Another generation is running')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(props.onRegistered).not.toHaveBeenCalled()
+    })
+
+    it('does not generate when the registration is refused', async () => {
+      const user = userEvent.setup()
+      vi.mocked(registerCanonicalProblem).mockRejectedValueOnce(
+        new Error('{"code":"canonical_problem_name_taken","message":"m","field":"name"}'),
+      )
+      renderDialog()
+
+      await submitValid(user)
+
+      await screen.findByRole('alert')
+      expect(generateCanonicalChallenge).not.toHaveBeenCalled()
+    })
+
+    it('closing while generating cancels the generation and keeps the problem', async () => {
+      const user = userEvent.setup()
+      vi.mocked(registerCanonicalProblem).mockResolvedValueOnce('p1')
+      vi.mocked(generateCanonicalChallenge).mockReturnValueOnce(new Promise(() => {}))
+      const props = renderDialog()
+      await submitValid(user)
+      await screen.findByRole('status')
+
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+
+      expect(cancelChallengeGeneration).toHaveBeenCalledOnce()
+      expect(props.onRegistered).toHaveBeenCalledOnce()
+      expect(props.onClose).not.toHaveBeenCalled()
+    })
   })
 })
