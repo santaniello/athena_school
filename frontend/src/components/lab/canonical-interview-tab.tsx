@@ -134,6 +134,8 @@ function CanonicalInterviewTab({
       if (report.imported > 0) onProblemsChanged()
     } catch (err) {
       setTransferError(exerciseErrorMessage(err))
+      // A storage failure can come after some problems were already stored.
+      onProblemsChanged()
     }
   }
 

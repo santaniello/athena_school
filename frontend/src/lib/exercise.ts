@@ -409,6 +409,7 @@ const ERROR_CODES = [
   'canonical_problem_generating',
   'canonical_problem_not_found',
   'invalid_export_file',
+  'export_file_too_large',
   'unsupported_export_version',
   SUBMISSION_TOO_LARGE,
   SUBMISSION_TOO_LATE,

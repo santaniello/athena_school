@@ -197,6 +197,7 @@ const (
 	exerciseCodeProblemNameTaken         = "canonical_problem_name_taken"
 	exerciseCodeProblemGenerating        = "canonical_problem_generating"
 	exerciseCodeInvalidCanonicalProblem  = "invalid_canonical_problem"
+	exerciseCodeExportFileTooLarge       = "export_file_too_large"
 	exerciseCodeInvalidExportFile        = "invalid_export_file"
 	exerciseCodeUnsupportedExportVersion = "unsupported_export_version"
 	exerciseCodeInternal                 = "internal"
@@ -282,6 +283,8 @@ func toExerciseError(err error) *ExerciseError {
 		return &ExerciseError{Code: exerciseCodeInvalidCanonicalProblem, Message: invalidProblem.Rule, Field: invalidProblem.Field}
 	case errors.Is(err, domainexercise.ErrCanonicalProblemNameTaken):
 		return &ExerciseError{Code: exerciseCodeProblemNameTaken, Message: "a problem with this name already exists", Field: "name"}
+	case errors.Is(err, errTransferFileTooLarge):
+		return &ExerciseError{Code: exerciseCodeExportFileTooLarge, Message: "the problem file is too large"}
 	case errors.Is(err, applicationexercise.ErrInvalidExportFile):
 		return &ExerciseError{Code: exerciseCodeInvalidExportFile, Message: "the file is not a problem export"}
 	case errors.Is(err, applicationexercise.ErrUnsupportedExportVersion):
@@ -1509,7 +1512,10 @@ func (a *App) ExportCanonicalProblems() (string, error) {
 	if err != nil {
 		return "", toExerciseError(err)
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if len(data) > maxTransferFileBytes {
+		return "", toExerciseError(errTransferFileTooLarge)
+	}
+	if err := writeFileAtomically(path, data); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -1531,7 +1537,7 @@ func (a *App) ImportCanonicalProblems() (ImportReportDTO, error) {
 	}
 	data, err := readChosenFile(path)
 	if err != nil {
-		return ImportReportDTO{}, err
+		return ImportReportDTO{}, toExerciseError(err)
 	}
 	report, err := a.problems.Import(a.ctx, data)
 	if err != nil {
@@ -1544,12 +1550,16 @@ func (a *App) ImportCanonicalProblems() (ImportReportDTO, error) {
 	return dto, nil
 }
 
-// maxImportFileBytes bounds what an import reads: an export of hundreds of
-// problems is far smaller.
-const maxImportFileBytes = 4 << 20
+// maxTransferFileBytes bounds the export file, both when it is written and
+// when it is read: an export that was written can always be imported again.
+const maxTransferFileBytes = 8 << 20
+
+var errTransferFileTooLarge = errors.New("problem file is too large")
 
 // readChosenFile reads a file the user picked in the OS dialog through an
-// os.Root on its directory, so the read cannot leave that directory.
+// os.Root on its directory, so the read cannot leave that directory. A file
+// over maxTransferFileBytes is refused with errTransferFileTooLarge instead of
+// being cut short.
 func readChosenFile(selectedPath string) (data []byte, err error) {
 	absolutePath, err := filepath.Abs(filepath.Clean(selectedPath))
 	if err != nil {
@@ -1573,5 +1583,37 @@ func readChosenFile(selectedPath string) (data []byte, err error) {
 			err = closeErr
 		}
 	}()
-	return io.ReadAll(io.LimitReader(file, maxImportFileBytes))
+	data, err = io.ReadAll(io.LimitReader(file, maxTransferFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxTransferFileBytes {
+		return nil, errTransferFileTooLarge
+	}
+	return data, nil
+}
+
+// writeFileAtomically writes to a temporary file next to the destination and
+// renames it over the destination, so a failed write leaves the previous file
+// intact. The result is owner-only (0600).
+func writeFileAtomically(path string, data []byte) (err error) {
+	temp, err := os.CreateTemp(filepath.Dir(path), ".athena-export-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			if removeErr := os.Remove(temp.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				log.Printf("removing temporary export file %q: %v", temp.Name(), removeErr)
+			}
+		}
+	}()
+	if _, err = temp.Write(data); err != nil {
+		_ = temp.Close()
+		return err
+	}
+	if err = temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
 }

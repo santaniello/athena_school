@@ -56,6 +56,7 @@ export const en = {
     canonical_problem_generating:
       'A challenge of this problem is being generated. Try again when it finishes.',
     canonical_problem_not_found: 'This problem no longer exists.',
+    export_file_too_large: 'This file is too large to be a problem export.',
     invalid_export_file: 'This file is not a problem export.',
     unsupported_export_version:
       'This export file comes from a version of the app that this one cannot read.',

@@ -331,3 +331,79 @@ func TestApp_ImportCanonicalProblems_mapsAFileItCannotUse(t *testing.T) {
 	assert.Equal(t, exerciseCodeInvalidExportFile, codeOf(t, notExport).Code)
 	assert.Error(t, unreadable)
 }
+
+func TestApp_ExportCanonicalProblems_replacesAnExistingFile(t *testing.T) {
+	// Given an existing file at the chosen path
+	app := newProblemApp(&fakeProblemManager{exported: []byte("new")})
+	path := filepath.Join(t.TempDir(), "problems.json")
+	require.NoError(t, os.WriteFile(path, []byte("old"), 0o600))
+	app.saveFile = func(context.Context, wailsruntime.SaveDialogOptions) (string, error) { return path, nil }
+
+	// When exporting over it
+	_, err := app.ExportCanonicalProblems()
+
+	// Then the content is replaced, owner-only
+	require.NoError(t, err)
+	written, err := readChosenFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, []byte("new"), written)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestApp_ExportCanonicalProblems_keepsThePreviousFileWhenTheWriteFails(t *testing.T) {
+	// Given a destination that cannot be replaced (a non-empty directory)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "problems.json")
+	require.NoError(t, os.Mkdir(target, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(target, "keep"), []byte("x"), 0o600))
+	app := newProblemApp(&fakeProblemManager{exported: []byte("new")})
+	app.saveFile = func(context.Context, wailsruntime.SaveDialogOptions) (string, error) { return target, nil }
+
+	// When exporting
+	_, err := app.ExportCanonicalProblems()
+
+	// Then it fails, the destination is untouched and no temporary file is left
+	require.Error(t, err)
+	assert.FileExists(t, filepath.Join(target, "keep"))
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
+func TestApp_ExportCanonicalProblems_refusesAnExportTheImportCouldNotRead(t *testing.T) {
+	app := newProblemApp(&fakeProblemManager{exported: make([]byte, maxTransferFileBytes+1)})
+	path := filepath.Join(t.TempDir(), "problems.json")
+	app.saveFile = func(context.Context, wailsruntime.SaveDialogOptions) (string, error) { return path, nil }
+
+	_, err := app.ExportCanonicalProblems()
+
+	assert.Equal(t, exerciseCodeExportFileTooLarge, codeOf(t, err).Code)
+	assert.NoFileExists(t, path)
+}
+
+func TestApp_ImportCanonicalProblems_refusesAFileOverTheLimitInsteadOfCuttingIt(t *testing.T) {
+	// Given files just at and just over the limit
+	dir := t.TempDir()
+	atLimit := filepath.Join(dir, "at.json")
+	overLimit := filepath.Join(dir, "over.json")
+	require.NoError(t, os.WriteFile(atLimit, make([]byte, maxTransferFileBytes), 0o600))
+	require.NoError(t, os.WriteFile(overLimit, make([]byte, maxTransferFileBytes+1), 0o600))
+	manager := &fakeProblemManager{}
+	app := newProblemApp(manager)
+	pick := atLimit
+	app.openFile = func(context.Context, wailsruntime.OpenDialogOptions) (string, error) { return pick, nil }
+
+	// When importing each
+	_, atErr := app.ImportCanonicalProblems()
+	assert.Len(t, manager.imported, maxTransferFileBytes)
+	pick = overLimit
+	manager.imported = nil
+	_, overErr := app.ImportCanonicalProblems()
+
+	// Then the limit itself is read whole and one byte more is refused before the use case
+	require.NoError(t, atErr)
+	assert.Equal(t, exerciseCodeExportFileTooLarge, codeOf(t, overErr).Code)
+	assert.Nil(t, manager.imported)
+}

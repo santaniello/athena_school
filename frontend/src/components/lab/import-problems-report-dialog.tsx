@@ -20,7 +20,7 @@ export function ImportProblemsReportDialog({ report, onClose }: ImportProblemsRe
   const { t } = useTranslation()
   return (
     <Dialog open={report !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent closeLabel={t('common.close')}>
         <DialogHeader>
           <DialogTitle>{t('canonical.import.title')}</DialogTitle>
           <DialogDescription>

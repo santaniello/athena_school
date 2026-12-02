@@ -453,6 +453,17 @@ describe('CanonicalInterviewTab', () => {
   })
 
   describe('export and import', () => {
+    it('reads the list again when an import fails, as problems may already be stored', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([])
+      vi.mocked(importCanonicalProblems).mockRejectedValueOnce(new Error('disk full'))
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      await waitFor(() => expect(listCanonicalProblems).toHaveBeenCalledTimes(2))
+    })
+
     it('exports the problems and says where the file went', async () => {
       vi.mocked(listCanonicalProblems).mockResolvedValue([problem('p1', 'URL shortener')])
       vi.mocked(exportCanonicalProblems).mockResolvedValueOnce('/home/me/athena-problems.json')

@@ -45,6 +45,13 @@ type exportFile struct {
 	Problems []exportedProblem `json:"problems"`
 }
 
+// importEnvelope reads a file with Problems as a pointer, so a missing or null
+// "problems" can be told apart from an empty array.
+type importEnvelope struct {
+	Version  int                `json:"version"`
+	Problems *[]exportedProblem `json:"problems"`
+}
+
 // exportedProblem carries only the definition: no id, no time, no challenge.
 type exportedProblem struct {
 	Name    exportedName                         `json:"name"`
@@ -89,15 +96,18 @@ func (s *CanonicalProblemService) Export(ctx context.Context) ([]byte, error) {
 // reported, neither stops the others. An unexpected storage error stops the
 // import. Nothing is generated: the challenges are created on Start.
 func (s *CanonicalProblemService) Import(ctx context.Context, data []byte) (ImportReport, error) {
-	var file exportFile
+	var file importEnvelope
 	if err := json.Unmarshal(data, &file); err != nil {
 		return ImportReport{}, fmt.Errorf("%w: %v", ErrInvalidExportFile, err)
 	}
 	if file.Version != problemExportVersion {
 		return ImportReport{}, fmt.Errorf("%w: %d", ErrUnsupportedExportVersion, file.Version)
 	}
-	report := ImportReport{Items: make([]ImportItem, 0, len(file.Problems))}
-	for _, exported := range file.Problems {
+	if file.Problems == nil {
+		return ImportReport{}, fmt.Errorf("%w: problems is missing", ErrInvalidExportFile)
+	}
+	report := ImportReport{Items: make([]ImportItem, 0, len(*file.Problems))}
+	for _, exported := range *file.Problems {
 		item, err := s.importOne(ctx, exported)
 		if err != nil {
 			return report, err

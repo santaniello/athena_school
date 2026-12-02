@@ -57,6 +57,7 @@ export const pt: LabResources = {
     canonical_problem_generating:
       'Um desafio deste problema está sendo gerado. Tente novamente quando terminar.',
     canonical_problem_not_found: 'Este problema não existe mais.',
+    export_file_too_large: 'Este arquivo é grande demais para ser uma exportação de problemas.',
     invalid_export_file: 'Este arquivo não é uma exportação de problemas.',
     unsupported_export_version:
       'Este arquivo de exportação vem de uma versão do app que esta não consegue ler.',

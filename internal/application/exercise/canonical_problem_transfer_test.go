@@ -132,6 +132,19 @@ func TestCanonicalProblemService_Import_refusesAFileItCannotUse(t *testing.T) {
 	assert.ErrorIs(t, noVersion, ErrUnsupportedExportVersion)
 }
 
+func TestCanonicalProblemService_Import_refusesAnEnvelopeWithoutTheProblemsArray(t *testing.T) {
+	service, _ := newProblemService(t)
+
+	_, missing := service.Import(context.Background(), []byte(`{"version":1}`))
+	_, null := service.Import(context.Background(), []byte(`{"version":1,"problems":null}`))
+	empty, err := service.Import(context.Background(), []byte(`{"version":1,"problems":[]}`))
+
+	assert.ErrorIs(t, missing, ErrInvalidExportFile)
+	assert.ErrorIs(t, null, ErrInvalidExportFile)
+	require.NoError(t, err)
+	assert.Equal(t, ImportReport{Items: []ImportItem{}}, empty)
+}
+
 func problemJSON(en, pt string) string {
 	return `{"name":{"en":"` + en + `","pt":"` + pt + `"},"summary":{"en":"s","pt":"s"},"level":"BEGINNER",` +
 		`"core":["a","b"],"scale":{"BEGINNER":"x","INTERMEDIATE":"y","ADVANCED":"z"}}`
