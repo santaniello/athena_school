@@ -180,6 +180,9 @@ function RegisterContent({
   // Once the problem is stored every way out leaves it in the list; closing while
   // its challenge is generating stops only that generation.
   function handleClose() {
+    // While the problem is being stored there is nothing to cancel yet, and closing
+    // now would let its generation start with no dialog to show or stop it.
+    if (saving) return
     if (!saved) {
       onClose()
       return
@@ -393,7 +396,7 @@ function RegisterContent({
 
         <DialogFooter>
           {!generating && (
-            <Button type="button" variant="outline" onClick={handleClose}>
+            <Button type="button" variant="outline" disabled={saving} onClick={handleClose}>
               {saved ? t('common.close') : t('common.cancel')}
             </Button>
           )}
