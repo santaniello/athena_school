@@ -164,12 +164,14 @@ jobs:
       # latest push run (a PR may read its base branch's caches), and saved
       # even when the run fails or is cancelled: Stryker writes a partial
       # report on an unexpected interrupt, so a killed run keeps its progress.
+      # The run attempt is part of the key because a cache entry is immutable:
+      # a re-run of the same run id could not save its own progress otherwise.
       - name: Restore incremental mutation report (PR)
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@v6
         with:
           path: frontend/reports/stryker-incremental.json
-          key: stryker-incremental-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          key: stryker-incremental-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             stryker-incremental-pr-${{ github.event.pull_request.number }}-
             stryker-incremental-${{ github.base_ref }}-
@@ -188,6 +190,22 @@ jobs:
           echo "Mutating changed files:"
           echo "$CHANGED"
           cd frontend
+          # Stryker keeps the mutants of every file of a restored report and its
+          # break threshold is computed over all of them, so results restored from
+          # other files would dilute the score of the changed ones. Keep only the
+          # changed files in the report: they are still reused, nothing else counts.
+          if [ -f reports/stryker-incremental.json ]; then
+            CHANGED_FILES="$CHANGED" node -e '
+              const fs = require("fs");
+              const file = "reports/stryker-incremental.json";
+              const keep = new Set(process.env.CHANGED_FILES.split("\n").filter(Boolean));
+              const report = JSON.parse(fs.readFileSync(file, "utf8"));
+              for (const name of Object.keys(report.files)) {
+                if (!keep.has(name)) delete report.files[name];
+              }
+              fs.writeFileSync(file, JSON.stringify(report));
+            '
+          fi
           npx stryker run --incremental --mutate "$(echo "$CHANGED" | paste -sd, -)"
 
       - name: Save incremental mutation report (PR)
@@ -195,7 +213,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: frontend/reports/stryker-incremental.json
-          key: stryker-incremental-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          key: stryker-incremental-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   secret-scan:
     runs-on: ubuntu-latest
