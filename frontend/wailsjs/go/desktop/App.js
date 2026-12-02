@@ -102,6 +102,10 @@ export function EvaluateDefense(arg1) {
   return window['go']['desktop']['App']['EvaluateDefense'](arg1);
 }
 
+export function ExportCanonicalProblems() {
+  return window['go']['desktop']['App']['ExportCanonicalProblems']();
+}
+
 export function GenerateCanonicalChallenge(arg1, arg2) {
   return window['go']['desktop']['App']['GenerateCanonicalChallenge'](arg1, arg2);
 }
@@ -216,6 +220,10 @@ export function HasOpenRouterKey() {
 
 export function HasUserProfile() {
   return window['go']['desktop']['App']['HasUserProfile']();
+}
+
+export function ImportCanonicalProblems() {
+  return window['go']['desktop']['App']['ImportCanonicalProblems']();
 }
 
 export function ImportFile(arg1, arg2) {

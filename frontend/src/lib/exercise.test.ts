@@ -21,6 +21,8 @@ import {
   DraftCanonicalProblem,
   CanonicalProblemDeletionImpact,
   DeleteCanonicalProblem,
+  ExportCanonicalProblems,
+  ImportCanonicalProblems,
   ListChallengeCatalog,
   ListChallengeTopics,
   ListHints,
@@ -81,6 +83,8 @@ import {
   registerCanonicalProblem,
   canonicalProblemDeletionImpact,
   deleteCanonicalProblem,
+  exportCanonicalProblems,
+  importCanonicalProblems,
   exerciseErrorField,
   listChallengeCatalog,
   listChallengeTopics,
@@ -100,6 +104,8 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   DraftCanonicalProblem: vi.fn(),
   CanonicalProblemDeletionImpact: vi.fn(),
   DeleteCanonicalProblem: vi.fn(),
+  ExportCanonicalProblems: vi.fn(),
+  ImportCanonicalProblems: vi.fn(),
   DeclineOffer: vi.fn(),
   GetPendingOffer: vi.fn(),
   ListSessionExercises: vi.fn(),
@@ -310,6 +316,40 @@ describe('exercise bindings', () => {
     expect(DeleteCanonicalProblem).toHaveBeenCalledWith('p1')
   })
 
+  it('exports the problems and returns the chosen path, empty when cancelled', async () => {
+    vi.mocked(ExportCanonicalProblems).mockResolvedValueOnce('/home/me/athena-problems.json')
+
+    const path = await exportCanonicalProblems()
+
+    expect(path).toBe('/home/me/athena-problems.json')
+  })
+
+  it('imports a file and returns the report with every item', async () => {
+    vi.mocked(ImportCanonicalProblems).mockResolvedValueOnce({
+      cancelled: false,
+      imported: 1,
+      skipped: 1,
+      invalid: 0,
+      items: [
+        { name: 'A', status: 'imported' },
+        { name: 'B', status: 'skipped' },
+      ],
+    } as Awaited<ReturnType<typeof ImportCanonicalProblems>>)
+
+    const report = await importCanonicalProblems()
+
+    expect(report).toEqual({
+      cancelled: false,
+      imported: 1,
+      skipped: 1,
+      invalid: 0,
+      items: [
+        { name: 'A', status: 'imported', reason: '' },
+        { name: 'B', status: 'skipped', reason: '' },
+      ],
+    })
+  })
+
   it('reads the field of a coded error', () => {
     const coded = new Error('{"code":"invalid_canonical_problem","message":"m","field":"core"}')
 
@@ -478,6 +518,15 @@ describe('exerciseErrorMessage', () => {
   it('explains a generation that is already running', () => {
     expect(exerciseErrorMessage(JSON.stringify({ code: 'generation_in_progress' }))).toBe(
       'A challenge is already being generated.',
+    )
+  })
+
+  it('explains a file that is not a problem export or has an unknown version', () => {
+    expect(exerciseErrorMessage(JSON.stringify({ code: 'invalid_export_file' }))).toBe(
+      'This file is not a problem export.',
+    )
+    expect(exerciseErrorMessage(JSON.stringify({ code: 'unsupported_export_version' }))).toBe(
+      'This export file comes from a version of the app that this one cannot read.',
     )
   })
 

@@ -57,6 +57,10 @@ export const pt: LabResources = {
     canonical_problem_generating:
       'Um desafio deste problema está sendo gerado. Tente novamente quando terminar.',
     canonical_problem_not_found: 'Este problema não existe mais.',
+    export_file_too_large: 'Este arquivo é grande demais para ser uma exportação de problemas.',
+    invalid_export_file: 'Este arquivo não é uma exportação de problemas.',
+    unsupported_export_version:
+      'Este arquivo de exportação vem de uma versão do app que esta não consegue ler.',
     submission_too_large: 'O diagrama é grande demais para ser enviado. Remova alguns elementos.',
     submission_too_late: 'O tempo acabou e a prova não pôde ser enviada.',
     evaluationFailed: 'O avaliador não conseguiu concluir a avaliação.',
@@ -117,6 +121,17 @@ export const pt: LabResources = {
     generating: 'Gerando a entrevista. Isso pode levar um minuto…',
     submit: 'Iniciar',
     newProblem: 'Novo problema',
+    export: 'Exportar',
+    exported: 'Exportado para {{path}}',
+    import: {
+      button: 'Importar',
+      title: 'Resultado da importação',
+      summary: '{{imported}} importados, {{skipped}} ignorados, {{invalid}} inválidos',
+      status: {
+        imported: 'Importado',
+        skipped: 'Já cadastrado',
+      },
+    },
     emptyTitle: 'Nenhuma entrevista ainda',
     emptyBody: 'Cadastre um problema clássico de system design para praticá-lo como entrevista.',
     registerFirst: 'Cadastre seu primeiro problema',

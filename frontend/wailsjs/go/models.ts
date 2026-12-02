@@ -766,6 +766,22 @@ export namespace desktop {
 	        this.createdAt = source["createdAt"];
 	    }
 	}
+	export class ImportItemDTO {
+	    name: string;
+	    status: string;
+	    reason?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportItemDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.status = source["status"];
+	        this.reason = source["reason"];
+	    }
+	}
 	export class StructureWarningResult {
 	    heading: string;
 	    message: string;
@@ -810,6 +826,44 @@ export namespace desktop {
 	        this.chunks = this.convertValues(source["chunks"], ChunkPreviewResult);
 	        this.skipped = source["skipped"];
 	        this.skippedReason = source["skippedReason"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class ImportReportDTO {
+	    cancelled: boolean;
+	    imported: number;
+	    skipped: number;
+	    invalid: number;
+	    items: ImportItemDTO[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ImportReportDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cancelled = source["cancelled"];
+	        this.imported = source["imported"];
+	        this.skipped = source["skipped"];
+	        this.invalid = source["invalid"];
+	        this.items = this.convertValues(source["items"], ImportItemDTO);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

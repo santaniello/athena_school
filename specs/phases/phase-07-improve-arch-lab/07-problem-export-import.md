@@ -1,7 +1,6 @@
 # Phase 7.7 — Problem Export and Import
 
-> **Status: draft, not designed.** Only the direction below was discussed. Every open question must
-> be settled in a design session before this is implemented.
+> **Status: implemented.** The open questions are settled in the Decisions below.
 
 ## Goal
 
@@ -18,8 +17,23 @@ reset still wipes everything; nothing comes back unless the user imports a file.
   challenges are generated again.
 - It is not a hidden seed: the app never imports on its own.
 
-## Open questions
+## Decisions
 
-- File format and versioning.
-- A name that already exists (7.4 decision 4): skip, fail the whole import, or report per problem?
-- Does import trigger the generation of 7.6 for every problem (one call each)?
+1. **Format:** a JSON file `{"version": 1, "problems": [...]}`. Each problem carries `name`, `summary`
+   (`en`/`pt`), `level`, `core` and `scale`; no id, no time. Import refuses a file that is not JSON of
+   this shape (`invalid_export_file`) or whose version is not 1 (`unsupported_export_version`). 7.5
+   stores no reference link, so none travels.
+2. **A name that already exists is skipped, per problem.** Import registers every valid problem,
+   skips a name already taken (7.4 decision 4) and reports an invalid one with its rule. None of
+   these stops the others; the result dialog lists each problem. An unexpected storage error stops
+   the import (problems stored before it stay).
+3. **Import does not generate.** It is a local insert; the challenge of each problem is generated on
+   **Start**. This avoids one slow, paid model call per problem under the one-at-a-time slot.
+4. **UI:** **Export** (disabled with no problems) and **Import** next to **New problem**. The file
+   dialogs are the OS ones; cancelling does nothing.
+
+## Implementation
+
+`CanonicalProblemService.Export` and `Import` (application); bindings `ExportCanonicalProblems`
+(writes with `0600`) and `ImportCanonicalProblems`; `ImportProblemsReportDialog` in the Interview
+tab.
