@@ -157,9 +157,23 @@ jobs:
           cd frontend
           npx stryker run --incremental
 
-      # PRs only mutate files actually changed vs. the base branch, instead
-      # of the whole frontend/src tree, so feedback stays fast regardless of
-      # whether an incremental cache exists for this branch yet.
+      # PRs mutate only the files changed vs. the base branch, and reuse the
+      # mutant results of the incremental report so a push re-runs only the
+      # mutants whose code or covering tests changed. The report is restored
+      # from this PR's own previous run first, then from the base branch's
+      # latest push run (a PR may read its base branch's caches), and saved
+      # even when the run fails or is cancelled: Stryker writes a partial
+      # report on an unexpected interrupt, so a killed run keeps its progress.
+      - name: Restore incremental mutation report (PR)
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: frontend/reports/stryker-incremental.json
+          key: stryker-incremental-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          restore-keys: |
+            stryker-incremental-pr-${{ github.event.pull_request.number }}-
+            stryker-incremental-${{ github.base_ref }}-
+
       - name: Run mutation testing on changed files (Stryker)
         if: github.event_name == 'pull_request'
         run: |
@@ -174,7 +188,14 @@ jobs:
           echo "Mutating changed files:"
           echo "$CHANGED"
           cd frontend
-          npx stryker run --mutate "$(echo "$CHANGED" | paste -sd, -)"
+          npx stryker run --incremental --mutate "$(echo "$CHANGED" | paste -sd, -)"
+
+      - name: Save incremental mutation report (PR)
+        if: ${{ always() && github.event_name == 'pull_request' && hashFiles('frontend/reports/stryker-incremental.json') != '' }}
+        uses: actions/cache/save@v6
+        with:
+          path: frontend/reports/stryker-incremental.json
+          key: stryker-incremental-pr-${{ github.event.pull_request.number }}-${{ github.run_id }}
 
   secret-scan:
     runs-on: ubuntu-latest
