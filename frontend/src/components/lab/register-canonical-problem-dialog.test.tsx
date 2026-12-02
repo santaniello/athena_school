@@ -429,7 +429,7 @@ describe('RegisterCanonicalProblemDialog', () => {
       expect(generateCanonicalChallenge).not.toHaveBeenCalled()
     })
 
-    it('cannot be closed while the problem is being stored, so no generation starts unseen', async () => {
+    it('does not generate when it was closed before the problem was stored', async () => {
       const user = userEvent.setup()
       let stored: (id: string) => void = () => {}
       vi.mocked(registerCanonicalProblem).mockReturnValueOnce(
@@ -438,15 +438,12 @@ describe('RegisterCanonicalProblemDialog', () => {
       const props = renderDialog()
       await submitValid(user)
 
-      expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
-      await user.keyboard('{Escape}')
-
-      expect(props.onClose).not.toHaveBeenCalled()
-      expect(props.onRegistered).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(props.onClose).toHaveBeenCalledOnce()
       stored('p1')
-      await waitFor(() =>
-        expect(generateCanonicalChallenge).toHaveBeenCalledWith('p1', 'INTERMEDIATE'),
-      )
+
+      await waitFor(() => expect(props.onRegistered).toHaveBeenCalledOnce())
+      expect(generateCanonicalChallenge).not.toHaveBeenCalled()
     })
 
     it('closing while generating cancels the generation and keeps the problem', async () => {

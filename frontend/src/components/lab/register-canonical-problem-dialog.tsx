@@ -92,6 +92,8 @@ function RegisterContent({
   // Set when Cancel is clicked: the answer of that fill must not replace the fields,
   // even if it arrives before the backend noticed the cancellation.
   const fillCancelled = useRef(false)
+  // Set when the dialog is closed before the problem was stored.
+  const closed = useRef(false)
   const [referenceUnread, setReferenceUnread] = useState(false)
 
   const invalid = (...fields: string[]) =>
@@ -161,6 +163,11 @@ function RegisterContent({
       setSaving(false)
       return
     }
+    if (closed.current) {
+      // The problem is stored; the screen only has to read the list again.
+      onRegistered()
+      return
+    }
     setSaving(false)
     setSaved(true)
     setGenerating(true)
@@ -180,10 +187,10 @@ function RegisterContent({
   // Once the problem is stored every way out leaves it in the list; closing while
   // its challenge is generating stops only that generation.
   function handleClose() {
-    // While the problem is being stored there is nothing to cancel yet, and closing
-    // now would let its generation start with no dialog to show or stop it.
-    if (saving) return
     if (!saved) {
+      // Closed while the problem is still being stored: it will be stored anyway, but
+      // its generation must not start with no dialog to show or stop it.
+      closed.current = true
       onClose()
       return
     }
@@ -396,7 +403,7 @@ function RegisterContent({
 
         <DialogFooter>
           {!generating && (
-            <Button type="button" variant="outline" disabled={saving} onClick={handleClose}>
+            <Button type="button" variant="outline" onClick={handleClose}>
               {saved ? t('common.close') : t('common.cancel')}
             </Button>
           )}
