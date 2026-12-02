@@ -53,6 +53,8 @@ export function EvaluateAttempt(arg1:string):Promise<desktop.EvaluationDTO>;
 
 export function EvaluateDefense(arg1:string):Promise<desktop.OutcomeDTO>;
 
+export function ExportCanonicalProblems():Promise<string>;
+
 export function GenerateCanonicalChallenge(arg1:string,arg2:string):Promise<desktop.ChallengeSummaryDTO>;
 
 export function GenerateChallenge(arg1:string,arg2:string,arg3:string):Promise<desktop.ChallengeSummaryDTO>;
@@ -110,6 +112,8 @@ export function GetStudySessionUsage(arg1:string):Promise<desktop.StudySessionUs
 export function HasOpenRouterKey():Promise<boolean>;
 
 export function HasUserProfile():Promise<boolean>;
+
+export function ImportCanonicalProblems():Promise<desktop.ImportReportDTO>;
 
 export function ImportFile(arg1:string,arg2:string):Promise<void>;
 

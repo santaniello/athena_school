@@ -21,6 +21,8 @@ import {
   DraftCanonicalProblem,
   CanonicalProblemDeletionImpact,
   DeleteCanonicalProblem,
+  ExportCanonicalProblems,
+  ImportCanonicalProblems,
   ListChallengeCatalog,
   ListChallengeTopics,
   ListHints,
@@ -319,6 +321,45 @@ export function deleteCanonicalProblem(id: string): Promise<void> {
   return DeleteCanonicalProblem(id)
 }
 
+// Saves the registered problems' definitions to a file the user chooses.
+// Resolves to the path, or '' when the user cancelled.
+export function exportCanonicalProblems(): Promise<string> {
+  return ExportCanonicalProblems()
+}
+
+export interface ImportItem {
+  name: string
+  // imported, skipped (the name already exists) or invalid
+  status: string
+  reason: string
+}
+
+export interface ImportReport {
+  // The user closed the file dialog: nothing was read.
+  cancelled: boolean
+  imported: number
+  skipped: number
+  invalid: number
+  items: ImportItem[]
+}
+
+// Registers the problems of a file the user chooses. Nothing is generated: the
+// challenges are created on Start.
+export async function importCanonicalProblems(): Promise<ImportReport> {
+  const report = await ImportCanonicalProblems()
+  return {
+    cancelled: report.cancelled,
+    imported: report.imported,
+    skipped: report.skipped,
+    invalid: report.invalid,
+    items: (report.items ?? []).map((item) => ({
+      name: item.name,
+      status: item.status,
+      reason: item.reason ?? '',
+    })),
+  }
+}
+
 export function cancelChallengeGeneration(): Promise<void> {
   return CancelChallengeGeneration()
 }
@@ -367,6 +408,8 @@ const ERROR_CODES = [
   'canonical_problem_name_taken',
   'canonical_problem_generating',
   'canonical_problem_not_found',
+  'invalid_export_file',
+  'unsupported_export_version',
   SUBMISSION_TOO_LARGE,
   SUBMISSION_TOO_LATE,
 ]

@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event'
 import {
   canonicalProblemDeletionImpact,
   deleteCanonicalProblem,
+  exportCanonicalProblems,
+  importCanonicalProblems,
   generateCanonicalChallenge,
   listCanonicalProblems,
   registerCanonicalProblem,
@@ -22,6 +24,8 @@ vi.mock('@/lib/exercise', async (importOriginal) => {
     registerCanonicalProblem: vi.fn(),
     canonicalProblemDeletionImpact: vi.fn(),
     deleteCanonicalProblem: vi.fn(),
+    exportCanonicalProblems: vi.fn(),
+    importCanonicalProblems: vi.fn(),
   }
 })
 
@@ -446,5 +450,129 @@ describe('CanonicalInterviewTab', () => {
     await act(async () => finish('p1'))
 
     expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  describe('export and import', () => {
+    it('exports the problems and says where the file went', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([problem('p1', 'URL shortener')])
+      vi.mocked(exportCanonicalProblems).mockResolvedValueOnce('/home/me/athena-problems.json')
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Export' }))
+
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Exported to /home/me/athena-problems.json',
+      )
+    })
+
+    it('says nothing when the export dialog is cancelled', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([problem('p1', 'URL shortener')])
+      vi.mocked(exportCanonicalProblems).mockResolvedValueOnce('')
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Export' }))
+
+      await waitFor(() => expect(exportCanonicalProblems).toHaveBeenCalled())
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('has nothing to export while no problem is registered', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([])
+      renderTab()
+
+      expect(await screen.findByRole('button', { name: 'Export' })).toBeDisabled()
+    })
+
+    it('shows the export failure', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([problem('p1', 'URL shortener')])
+      vi.mocked(exportCanonicalProblems).mockRejectedValueOnce(new Error('disk'))
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Export' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong')
+    })
+
+    it('imports a file, reports each problem and reads the list again', async () => {
+      vi.mocked(listCanonicalProblems)
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([problem('p1', 'Fresh')])
+      vi.mocked(importCanonicalProblems).mockResolvedValueOnce({
+        cancelled: false,
+        imported: 1,
+        skipped: 1,
+        invalid: 1,
+        items: [
+          { name: 'Fresh', status: 'imported', reason: '' },
+          { name: 'Taken', status: 'skipped', reason: '' },
+          { name: 'Bad', status: 'invalid', reason: 'core needs 2 to 4 lines' },
+        ],
+      })
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent('1 imported, 1 skipped, 1 invalid')
+      expect(dialog).toHaveTextContent('Fresh')
+      expect(dialog).toHaveTextContent('Taken')
+      expect(dialog).toHaveTextContent('Already registered')
+      expect(dialog).toHaveTextContent('Bad')
+      expect(dialog).toHaveTextContent('core needs 2 to 4 lines')
+      expect(generateCanonicalChallenge).not.toHaveBeenCalled()
+      await waitFor(() => expect(listCanonicalProblems).toHaveBeenCalledTimes(2))
+
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('does not reload the list when nothing was imported', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([])
+      vi.mocked(importCanonicalProblems).mockResolvedValueOnce({
+        cancelled: false,
+        imported: 0,
+        skipped: 1,
+        invalid: 0,
+        items: [{ name: 'Taken', status: 'skipped', reason: '' }],
+      })
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+
+      await screen.findByRole('dialog')
+      expect(listCanonicalProblems).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows nothing when the import dialog is cancelled', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([])
+      vi.mocked(importCanonicalProblems).mockResolvedValueOnce({
+        cancelled: true,
+        imported: 0,
+        skipped: 0,
+        invalid: 0,
+        items: [],
+      })
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+
+      await waitFor(() => expect(importCanonicalProblems).toHaveBeenCalled())
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('explains a file that cannot be imported', async () => {
+      vi.mocked(listCanonicalProblems).mockResolvedValue([])
+      vi.mocked(importCanonicalProblems).mockRejectedValueOnce(
+        new Error(JSON.stringify({ code: 'invalid_export_file' })),
+      )
+      renderTab()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Import' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'This file is not a problem export.',
+      )
+    })
   })
 })

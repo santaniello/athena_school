@@ -5,13 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	applicationarchitecture "github.com/santaniello/athena/internal/application/architecture"
 	applicationexercise "github.com/santaniello/athena/internal/application/exercise"
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
+
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // WithAttemptService wires the exam attempt use cases (spec 3.4).
@@ -45,6 +50,8 @@ type canonicalProblemManager interface {
 	Register(ctx context.Context, input applicationexercise.RegisterCanonicalProblemInput) (domainexercise.CanonicalProblem, error)
 	DeletionImpact(ctx context.Context, id string) (domainexercise.DeletionImpact, error)
 	Delete(ctx context.Context, id string) error
+	Export(ctx context.Context) ([]byte, error)
+	Import(ctx context.Context, data []byte) (applicationexercise.ImportReport, error)
 }
 
 // problemDrafter is the use case behind DraftCanonicalProblem (spec 7.5).
@@ -154,43 +161,45 @@ func WithSessionExerciseService(cards sessionExerciseCards) Option {
 
 // Stable ExerciseError.Code values the frontend switches on.
 const (
-	exerciseCodeInvalidInput            = "invalid_input"
-	exerciseCodeUnavailable             = "unavailable"
-	exerciseCodeChallengeNotFound       = "challenge_not_found"
-	exerciseCodeChallengeHasNoRubric    = "challenge_has_no_rubric"
-	exerciseCodeAttemptInProgress       = "attempt_in_progress"
-	exerciseCodeSessionNotFound         = "source_session_not_found"
-	exerciseCodeSessionNotLinked        = "session_exercise_not_found"
-	exerciseCodeAttemptNotFound         = "attempt_not_found"
-	exerciseCodeAttemptNotInProgress    = "attempt_not_in_progress"
-	exerciseCodeAttemptFinished         = "attempt_finished"
-	exerciseCodeAttemptNotFinished      = "attempt_not_finished"
-	exerciseCodeSubmissionTooLate       = "submission_too_late"
-	exerciseCodeSubmissionInvalid       = "submission_invalid"
-	exerciseCodeSubmissionTooLarge      = "submission_too_large"
-	exerciseCodeInvalidGeneration       = "invalid_generation"
-	exerciseCodeCancelled               = "cancelled"
-	exerciseCodeNoHintsLeft             = "no_hints_left"
-	exerciseCodeHintInProgress          = "hint_in_progress"
-	exerciseCodeGenerationInProgress    = "generation_in_progress"
-	exerciseCodeInvalidDiagram          = "invalid_diagram"
-	exerciseCodeEmptyDiagram            = "empty_diagram"
-	exerciseCodeInvalidEvaluation       = "invalid_evaluation"
-	exerciseCodeAttemptNotEvaluable     = "attempt_not_evaluable"
-	exerciseCodeEvaluationNotFound      = "evaluation_not_found"
-	exerciseCodeDefenseNotActive        = "defense_not_active"
-	exerciseCodeQuestionPending         = "question_pending"
-	exerciseCodeNoQuestionPending       = "no_question_pending"
-	exerciseCodeInvalidAnswer           = "invalid_answer"
-	exerciseCodeEmptyQuestion           = "empty_question"
-	exerciseCodeOfferNotFound           = "offer_not_found"
-	exerciseCodeOfferPending            = "offer_pending"
-	exerciseCodeArchLabNotEnabled       = "arch_lab_not_enabled"
-	exerciseCodeProblemNotFound         = "canonical_problem_not_found"
-	exerciseCodeProblemNameTaken        = "canonical_problem_name_taken"
-	exerciseCodeProblemGenerating       = "canonical_problem_generating"
-	exerciseCodeInvalidCanonicalProblem = "invalid_canonical_problem"
-	exerciseCodeInternal                = "internal"
+	exerciseCodeInvalidInput             = "invalid_input"
+	exerciseCodeUnavailable              = "unavailable"
+	exerciseCodeChallengeNotFound        = "challenge_not_found"
+	exerciseCodeChallengeHasNoRubric     = "challenge_has_no_rubric"
+	exerciseCodeAttemptInProgress        = "attempt_in_progress"
+	exerciseCodeSessionNotFound          = "source_session_not_found"
+	exerciseCodeSessionNotLinked         = "session_exercise_not_found"
+	exerciseCodeAttemptNotFound          = "attempt_not_found"
+	exerciseCodeAttemptNotInProgress     = "attempt_not_in_progress"
+	exerciseCodeAttemptFinished          = "attempt_finished"
+	exerciseCodeAttemptNotFinished       = "attempt_not_finished"
+	exerciseCodeSubmissionTooLate        = "submission_too_late"
+	exerciseCodeSubmissionInvalid        = "submission_invalid"
+	exerciseCodeSubmissionTooLarge       = "submission_too_large"
+	exerciseCodeInvalidGeneration        = "invalid_generation"
+	exerciseCodeCancelled                = "cancelled"
+	exerciseCodeNoHintsLeft              = "no_hints_left"
+	exerciseCodeHintInProgress           = "hint_in_progress"
+	exerciseCodeGenerationInProgress     = "generation_in_progress"
+	exerciseCodeInvalidDiagram           = "invalid_diagram"
+	exerciseCodeEmptyDiagram             = "empty_diagram"
+	exerciseCodeInvalidEvaluation        = "invalid_evaluation"
+	exerciseCodeAttemptNotEvaluable      = "attempt_not_evaluable"
+	exerciseCodeEvaluationNotFound       = "evaluation_not_found"
+	exerciseCodeDefenseNotActive         = "defense_not_active"
+	exerciseCodeQuestionPending          = "question_pending"
+	exerciseCodeNoQuestionPending        = "no_question_pending"
+	exerciseCodeInvalidAnswer            = "invalid_answer"
+	exerciseCodeEmptyQuestion            = "empty_question"
+	exerciseCodeOfferNotFound            = "offer_not_found"
+	exerciseCodeOfferPending             = "offer_pending"
+	exerciseCodeArchLabNotEnabled        = "arch_lab_not_enabled"
+	exerciseCodeProblemNotFound          = "canonical_problem_not_found"
+	exerciseCodeProblemNameTaken         = "canonical_problem_name_taken"
+	exerciseCodeProblemGenerating        = "canonical_problem_generating"
+	exerciseCodeInvalidCanonicalProblem  = "invalid_canonical_problem"
+	exerciseCodeInvalidExportFile        = "invalid_export_file"
+	exerciseCodeUnsupportedExportVersion = "unsupported_export_version"
+	exerciseCodeInternal                 = "internal"
 )
 
 // ExerciseError is the error the exercise bindings return. Wails hands the
@@ -273,6 +282,10 @@ func toExerciseError(err error) *ExerciseError {
 		return &ExerciseError{Code: exerciseCodeInvalidCanonicalProblem, Message: invalidProblem.Rule, Field: invalidProblem.Field}
 	case errors.Is(err, domainexercise.ErrCanonicalProblemNameTaken):
 		return &ExerciseError{Code: exerciseCodeProblemNameTaken, Message: "a problem with this name already exists", Field: "name"}
+	case errors.Is(err, applicationexercise.ErrInvalidExportFile):
+		return &ExerciseError{Code: exerciseCodeInvalidExportFile, Message: "the file is not a problem export"}
+	case errors.Is(err, applicationexercise.ErrUnsupportedExportVersion):
+		return &ExerciseError{Code: exerciseCodeUnsupportedExportVersion, Message: "this export file version is not supported"}
 	case errors.Is(err, domainexercise.ErrCanonicalProblemNotFound):
 		return &ExerciseError{Code: exerciseCodeProblemNotFound, Message: "canonical problem not found"}
 	case errors.Is(err, applicationexercise.ErrInterviewNotGeneratedFromSession):
@@ -1460,4 +1473,105 @@ func (a *App) DeleteCanonicalProblem(id string) error {
 		return toExerciseError(err)
 	}
 	return nil
+}
+
+// ImportItemDTO is the outcome for one problem of an import file. Status is
+// imported, skipped (the name already exists) or invalid (Reason says why).
+type ImportItemDTO struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// ImportReportDTO is the result of an import. Cancelled is true when the user
+// closed the file dialog: nothing was read.
+type ImportReportDTO struct {
+	Cancelled bool            `json:"cancelled"`
+	Imported  int             `json:"imported"`
+	Skipped   int             `json:"skipped"`
+	Invalid   int             `json:"invalid"`
+	Items     []ImportItemDTO `json:"items"`
+}
+
+// ExportCanonicalProblems asks where to save and writes the definitions of the
+// registered problems there. It returns the path, or "" if the user cancelled.
+// See specs/phases/phase-07-improve-arch-lab/07-problem-export-import.md.
+func (a *App) ExportCanonicalProblems() (string, error) {
+	path, err := a.saveFile(a.ctx, wailsruntime.SaveDialogOptions{
+		Title:           "Export problems",
+		DefaultFilename: "athena-problems.json",
+		Filters:         []wailsruntime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || path == "" {
+		return "", err
+	}
+	data, err := a.problems.Export(a.ctx)
+	if err != nil {
+		return "", toExerciseError(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// ImportCanonicalProblems asks for an export file and registers its problems.
+// A name that already exists is skipped and an invalid problem is reported;
+// nothing is generated, the challenges are created on Start.
+func (a *App) ImportCanonicalProblems() (ImportReportDTO, error) {
+	path, err := a.openFile(a.ctx, wailsruntime.OpenDialogOptions{
+		Title:   "Import problems",
+		Filters: []wailsruntime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil {
+		return ImportReportDTO{}, err
+	}
+	if path == "" {
+		return ImportReportDTO{Cancelled: true, Items: []ImportItemDTO{}}, nil
+	}
+	data, err := readChosenFile(path)
+	if err != nil {
+		return ImportReportDTO{}, err
+	}
+	report, err := a.problems.Import(a.ctx, data)
+	if err != nil {
+		return ImportReportDTO{}, toExerciseError(err)
+	}
+	dto := ImportReportDTO{Imported: report.Imported, Skipped: report.Skipped, Invalid: report.Invalid, Items: make([]ImportItemDTO, 0, len(report.Items))}
+	for _, item := range report.Items {
+		dto.Items = append(dto.Items, ImportItemDTO{Name: item.Name, Status: string(item.Status), Reason: item.Reason})
+	}
+	return dto, nil
+}
+
+// maxImportFileBytes bounds what an import reads: an export of hundreds of
+// problems is far smaller.
+const maxImportFileBytes = 4 << 20
+
+// readChosenFile reads a file the user picked in the OS dialog through an
+// os.Root on its directory, so the read cannot leave that directory.
+func readChosenFile(selectedPath string) (data []byte, err error) {
+	absolutePath, err := filepath.Abs(filepath.Clean(selectedPath))
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(absolutePath))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := root.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	file, err := root.Open(filepath.Base(absolutePath))
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+	}()
+	return io.ReadAll(io.LimitReader(file, maxImportFileBytes))
 }

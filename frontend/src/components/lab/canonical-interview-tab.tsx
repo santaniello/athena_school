@@ -6,15 +6,20 @@ import { CanonicalProblemRow } from '@/components/lab/canonical-problem-row'
 import { StartCanonicalDialog } from '@/components/lab/start-canonical-dialog'
 import { RegisterCanonicalProblemDialog } from '@/components/lab/register-canonical-problem-dialog'
 import { DeleteCanonicalProblemDialog } from '@/components/lab/delete-canonical-problem-dialog'
+import { ImportProblemsReportDialog } from '@/components/lab/import-problems-report-dialog'
 import {
   CHALLENGE_STATUSES,
   difficultyForExperience,
   statusLabel,
   listCanonicalProblems,
+  exportCanonicalProblems,
+  importCanonicalProblems,
+  exerciseErrorMessage,
   type CanonicalProblem,
   type ChallengeStatus,
   type DifficultyState,
   type ExamToStart,
+  type ImportReport,
 } from '@/lib/exercise'
 import { useTranslation } from 'react-i18next'
 
@@ -79,6 +84,10 @@ function CanonicalInterviewTab({
   const [registering, setRegistering] = useState<number | null>(null)
   const openings = useRef(0)
   const [deleting, setDeleting] = useState<CanonicalProblem | null>(null)
+  const [importReport, setImportReport] = useState<ImportReport | null>(null)
+  // The outcome of the last export or import attempt, shown under the header.
+  const [exported, setExported] = useState('')
+  const [transferError, setTransferError] = useState('')
 
   // Stryker disable BooleanLiteral,BlockStatement: the flag only keeps a late answer from updating an unmounted tab.
   useEffect(() => {
@@ -103,6 +112,29 @@ function CanonicalInterviewTab({
   function openRegistration() {
     openings.current += 1
     setRegistering(openings.current)
+  }
+
+  async function exportProblems() {
+    setExported('')
+    setTransferError('')
+    try {
+      setExported(await exportCanonicalProblems())
+    } catch (err) {
+      setTransferError(exerciseErrorMessage(err))
+    }
+  }
+
+  async function importProblems() {
+    setExported('')
+    setTransferError('')
+    try {
+      const report = await importCanonicalProblems()
+      if (report.cancelled) return
+      setImportReport(report)
+      if (report.imported > 0) onProblemsChanged()
+    } catch (err) {
+      setTransferError(exerciseErrorMessage(err))
+    }
   }
 
   const hasStatus = (problem: CanonicalProblem, wanted: ChallengeStatus) =>
@@ -138,10 +170,34 @@ function CanonicalInterviewTab({
         ) : (
           <span />
         )}
-        <Button type="button" size="sm" onClick={openRegistration}>
-          {t('canonical.newProblem')}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={!problems || problems.length === 0}
+            onClick={exportProblems}
+          >
+            {t('canonical.export')}
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={importProblems}>
+            {t('canonical.import.button')}
+          </Button>
+          <Button type="button" size="sm" onClick={openRegistration}>
+            {t('canonical.newProblem')}
+          </Button>
+        </div>
       </div>
+      {exported && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('canonical.exported', { path: exported })}
+        </p>
+      )}
+      {transferError && (
+        <p role="alert" className="text-sm text-destructive">
+          {transferError}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <Input
@@ -231,6 +287,8 @@ function CanonicalInterviewTab({
           onProblemsChanged()
         }}
       />
+
+      <ImportProblemsReportDialog report={importReport} onClose={() => setImportReport(null)} />
 
       <StartCanonicalDialog
         problem={starting}

@@ -40,3 +40,12 @@ func (e *AttemptInProgressError) Error() string {
 func (e *AttemptInProgressError) Is(target error) bool {
 	return target == ErrAttemptInProgress
 }
+
+var (
+	// ErrInvalidExportFile is returned when an import file is not a problem
+	// export (not JSON, or the wrong shape).
+	ErrInvalidExportFile = errors.New("the file is not a problem export")
+	// ErrUnsupportedExportVersion is returned when an import file has a
+	// version this app does not read.
+	ErrUnsupportedExportVersion = errors.New("unsupported problem export version")
+)

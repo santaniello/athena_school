@@ -56,6 +56,9 @@ export const en = {
     canonical_problem_generating:
       'A challenge of this problem is being generated. Try again when it finishes.',
     canonical_problem_not_found: 'This problem no longer exists.',
+    invalid_export_file: 'This file is not a problem export.',
+    unsupported_export_version:
+      'This export file comes from a version of the app that this one cannot read.',
     submission_too_large: 'The diagram is too large to submit. Remove some elements.',
     submission_too_late: 'The time was over and the exam could not be submitted.',
     evaluationFailed: 'The evaluator could not complete the evaluation.',
@@ -116,6 +119,17 @@ export const en = {
     generating: 'Generating the interview. This can take a minute…',
     submit: 'Start',
     newProblem: 'New problem',
+    export: 'Export',
+    exported: 'Exported to {{path}}',
+    import: {
+      button: 'Import',
+      title: 'Import result',
+      summary: '{{imported}} imported, {{skipped}} skipped, {{invalid}} invalid',
+      status: {
+        imported: 'Imported',
+        skipped: 'Already registered',
+      },
+    },
     emptyTitle: 'No interviews yet',
     emptyBody: 'Register a classic system design problem to practice it as an interview.',
     registerFirst: 'Register your first problem',
