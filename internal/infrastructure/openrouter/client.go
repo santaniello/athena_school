@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -35,6 +36,8 @@ type Client struct {
 	// requestTimeout bounds a whole non-streaming call, response body
 	// included, when the caller's context carries no earlier deadline.
 	requestTimeout time.Duration
+	// logger records every provider call; it never sees prompts, responses or the key.
+	logger *slog.Logger
 }
 
 const (
@@ -53,6 +56,11 @@ type Option func(*Client)
 // of the built-in tier defaults.
 func WithModelResolver(resolver domainllm.ModelResolver) Option {
 	return func(c *Client) { c.models = resolver }
+}
+
+// WithLogger makes the client record its requests in the module-scoped logger.
+func WithLogger(logger *slog.Logger) Option {
+	return func(c *Client) { c.logger = logger }
 }
 
 // NewClient creates a Client against baseURL, authenticating with apiKey
@@ -74,6 +82,7 @@ func NewClient(baseURL, apiKey string, recorder domainllm.UsageRecorder, opts ..
 		models:            domainllm.DefaultModelResolver{},
 		streamIdleTimeout: defaultStreamIdle,
 		requestTimeout:    defaultRequestTimeout,
+		logger:            slog.New(slog.DiscardHandler),
 	}
 	for _, opt := range opts {
 		opt(client)
@@ -157,20 +166,24 @@ func (c *Client) Chat(ctx context.Context, req domainllm.ChatRequest) (domainllm
 	}
 
 	model := c.models.ModelFor(req.Task)
+	call := c.startCall("chat", req.SessionID, model)
 	completion, err := c.chatCompletion(ctx, model, req.Messages, false)
 	usedFallback := false
 	if errors.Is(err, domainllm.ErrInsufficientCredits) {
-		model = domainllm.FreeFallbackModel
+		model = call.fallback(model)
 		usedFallback = true
 		completion, err = c.chatCompletion(ctx, model, req.Messages, false)
 	}
 	if err != nil {
+		call.fail(err)
 		return domainllm.ChatResponse{}, err
 	}
 
 	if err := c.record(ctx, req.SessionID, model, completion.Usage); err != nil {
+		call.fail(err)
 		return domainllm.ChatResponse{}, err
 	}
+	call.finish(model, completion.Usage)
 
 	var content string
 	if len(completion.Choices) > 0 {
@@ -207,14 +220,16 @@ func (c *Client) ChatStream(ctx context.Context, req domainllm.ChatRequest, hand
 	}
 
 	model := c.models.ModelFor(req.Task)
+	call := c.startCall("chat_stream", req.SessionID, model)
 	result, err := c.streamChatCompletion(ctx, model, req.Messages, handler)
 	usedFallback := false
 	if errors.Is(err, domainllm.ErrInsufficientCredits) {
-		model = domainllm.FreeFallbackModel
+		model = call.fallback(model)
 		usedFallback = true
 		result, err = c.streamChatCompletion(ctx, model, req.Messages, handler)
 	}
 	if err != nil {
+		call.fail(err)
 		return domainllm.StreamResponse{}, err
 	}
 
@@ -224,8 +239,10 @@ func (c *Client) ChatStream(ctx context.Context, req domainllm.ChatRequest, hand
 	// metadata wasn't trustworthy — recording under the requested alias
 	// instead would attribute cost/usage to an unconfirmed model.
 	if err := c.record(ctx, req.SessionID, result.model, result.usage); err != nil {
+		call.fail(err)
 		return domainllm.StreamResponse{}, err
 	}
+	call.finish(result.model, result.usage)
 
 	return domainllm.StreamResponse{
 		Model:            result.model,
@@ -350,18 +367,22 @@ func (c *Client) Embeddings(ctx context.Context, req domainllm.EmbeddingRequest)
 	}
 
 	model := c.models.EmbeddingModel()
+	call := c.startCall("embeddings", req.SessionID, model)
 	var decoded embeddingsResponse
 	err := c.postJSON(ctx, "/api/v1/embeddings", embeddingsRequest{
 		Model: model,
 		Input: req.Input,
 	}, &decoded, "embeddings")
 	if err != nil {
+		call.fail(err)
 		return domainllm.EmbeddingResponse{}, err
 	}
 
 	if err := c.record(ctx, req.SessionID, model, decoded.Usage); err != nil {
+		call.fail(err)
 		return domainllm.EmbeddingResponse{}, err
 	}
+	call.finish(model, decoded.Usage)
 
 	var embedding []float64
 	if len(decoded.Data) > 0 {
@@ -387,18 +408,22 @@ func (c *Client) EmbeddingsBatch(ctx context.Context, req domainllm.EmbeddingBat
 	}
 
 	model := c.models.EmbeddingModel()
+	call := c.startCall("embeddings_batch", req.SessionID, model)
 	var decoded embeddingsResponse
 	err := c.postJSON(ctx, "/api/v1/embeddings", embeddingsBatchRequest{
 		Model: model,
 		Input: req.Inputs,
 	}, &decoded, "embeddings batch")
 	if err != nil {
+		call.fail(err)
 		return domainllm.EmbeddingBatchResponse{}, err
 	}
 
 	if err := c.record(ctx, req.SessionID, model, decoded.Usage); err != nil {
+		call.fail(err)
 		return domainllm.EmbeddingBatchResponse{}, err
 	}
+	call.finish(model, decoded.Usage)
 
 	// A 200 response with fewer (or more) entries than requested would
 	// otherwise silently misalign Embeddings[i] against req.Inputs[i] for
@@ -406,6 +431,7 @@ func (c *Client) EmbeddingsBatch(ctx context.Context, req domainllm.EmbeddingBat
 	// to detect that on its own, since this is the only place that still
 	// has both counts.
 	if len(decoded.Data) != len(req.Inputs) {
+		call.fail(errors.New("embeddings batch returned a different number of results than inputs"))
 		return domainllm.EmbeddingBatchResponse{}, fmt.Errorf(
 			"openrouter: embeddings batch returned %d results for %d inputs", len(decoded.Data), len(req.Inputs),
 		)
