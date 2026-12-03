@@ -1,7 +1,7 @@
 package main
 
 import (
-	"log"
+	"log/slog"
 
 	"github.com/santaniello/athena/internal/application/modelcatalog"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
@@ -9,16 +9,20 @@ import (
 
 // newContextResolver returns the catalog service as-is unless the development
 // override is on, in which case every model reports the overridden window.
-// An invalid value is logged and ignored, never silently applied.
-func newContextResolver(catalog *modelcatalog.Service) domainllm.ModelContextResolver {
+// An invalid value is logged and ignored, never silently applied. A nil
+// logger falls back to slog.Default.
+func newContextResolver(catalog *modelcatalog.Service, appLog *slog.Logger) domainllm.ModelContextResolver {
+	if appLog == nil {
+		appLog = slog.Default()
+	}
 	length, err := modelcatalog.ParseContextWindowOverride(contextWindowOverrideSetting())
 	if err != nil {
-		log.Printf("ignoring %s: %v", contextWindowOverrideEnv, err)
+		appLog.Warn("ignoring invalid context window override", "env", contextWindowOverrideEnv, "error", err)
 		return catalog
 	}
 	if length == 0 {
 		return catalog
 	}
-	log.Printf("WARNING: %s is on: every model reports a %d-token context window", contextWindowOverrideEnv, length)
+	appLog.Warn("context window override is on", "env", contextWindowOverrideEnv, "tokens", length)
 	return modelcatalog.NewOverrideResolver(catalog, length)
 }

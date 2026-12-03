@@ -38,6 +38,8 @@ type Config struct {
 	// 100. Zero means none is stored, so the default applies. See
 	// specs/phases/phase-03-architecture-lab/06-completion-rules.md.
 	PassScore int
+	// Logging is the optional logging section; see Logging.Effective.
+	Logging Logging
 }
 
 // Store persists the local Config.
