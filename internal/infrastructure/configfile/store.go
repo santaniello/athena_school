@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"gopkg.in/yaml.v3"
 
@@ -28,6 +29,15 @@ type configFile struct {
 	Models        modelsFile  `yaml:"models,omitempty"`
 	PassScore     int         `yaml:"pass_score,omitempty"`
 	Logging       loggingFile `yaml:"logging,omitempty"`
+}
+
+// loadFile is configFile as read: the logging section stays a raw node so a
+// wrong value in it defaults that key instead of failing the whole load.
+type loadFile struct {
+	OpenRouterKey string     `yaml:"openrouter_key"`
+	Models        modelsFile `yaml:"models,omitempty"`
+	PassScore     int        `yaml:"pass_score,omitempty"`
+	Logging       yaml.Node  `yaml:"logging,omitempty"`
 }
 
 // loggingFile is the optional logging section; every key is optional and a
@@ -71,7 +81,15 @@ func (s *Store) Save(cfg config.Config) error {
 			Embedding:           cfg.Models.Embedding,
 		},
 		PassScore: cfg.PassScore,
-		Logging:   loggingFile(cfg.Logging),
+		Logging: loggingFile{
+			Level:                cfg.Logging.Level,
+			RetentionDays:        cfg.Logging.RetentionDays,
+			MaxTotalSizeMB:       cfg.Logging.MaxTotalSizeMB,
+			MaxFileSizeMB:        cfg.Logging.MaxFileSizeMB,
+			SlowOperationSeconds: cfg.Logging.SlowOperationSeconds,
+			DBWaitWarnSeconds:    cfg.Logging.DBWaitWarnSeconds,
+			DBWaitTimeoutSeconds: cfg.Logging.DBWaitTimeoutSeconds,
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("configfile: encoding config: %w", err)
@@ -91,7 +109,7 @@ func (s *Store) Load() (config.Config, error) {
 	if err != nil {
 		return config.Config{}, fmt.Errorf("configfile: reading config file: %w", err)
 	}
-	var file configFile
+	var file loadFile
 	if err := yaml.Unmarshal(data, &file); err != nil {
 		return config.Config{}, fmt.Errorf("configfile: decoding config file: %w", err)
 	}
@@ -108,6 +126,41 @@ func (s *Store) Load() (config.Config, error) {
 			Embedding:           file.Models.Embedding,
 		},
 		PassScore: file.PassScore,
-		Logging:   config.Logging(file.Logging),
+		Logging:   decodeLogging(&file.Logging),
 	}, nil
+}
+
+// decodeLogging reads the logging section one key at a time, so a value of
+// the wrong type (retention_days: 7d) only makes that key take its default
+// and is reported in InvalidKeys. A section that is not a mapping is
+// reported as a whole.
+func decodeLogging(node *yaml.Node) config.Logging {
+	if node.IsZero() || node.Tag == "!!null" {
+		return config.Logging{}
+	}
+	var raw map[string]yaml.Node
+	if err := node.Decode(&raw); err != nil {
+		return config.Logging{InvalidKeys: []string{"(section)"}}
+	}
+	var logging config.Logging
+	targets := map[string]any{
+		"level":                   &logging.Level,
+		"retention_days":          &logging.RetentionDays,
+		"max_total_size_mb":       &logging.MaxTotalSizeMB,
+		"max_file_size_mb":        &logging.MaxFileSizeMB,
+		"slow_operation_seconds":  &logging.SlowOperationSeconds,
+		"db_wait_warn_seconds":    &logging.DBWaitWarnSeconds,
+		"db_wait_timeout_seconds": &logging.DBWaitTimeoutSeconds,
+	}
+	for key, value := range raw {
+		target, known := targets[key]
+		if !known {
+			continue
+		}
+		if err := value.Decode(target); err != nil {
+			logging.InvalidKeys = append(logging.InvalidKeys, key)
+		}
+	}
+	sort.Strings(logging.InvalidKeys)
+	return logging
 }

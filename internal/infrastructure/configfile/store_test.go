@@ -278,3 +278,51 @@ func TestStore_Load_readsPartialUserEditedLoggingSection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, config.Logging{Level: "DEBUG", RetentionDays: 2}, loaded.Logging)
 }
+
+func TestStore_Load_wrongTypeInLoggingDefaultsOnlyThatKey(t *testing.T) {
+	// Given a hand-edited file with a typo in one logging value
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := "openrouter_key: sk-test\npass_score: 70\nlogging:\n  level: DEBUG\n  retention_days: 7d\n  max_file_size_mb: big\n"
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	store := NewStore(path)
+
+	// When loading it
+	loaded, err := store.Load()
+
+	// Then the rest of the config is kept and only the bad keys are reported
+	require.NoError(t, err)
+	assert.Equal(t, "sk-test", loaded.OpenRouterKey)
+	assert.Equal(t, 70, loaded.PassScore)
+	assert.Equal(t, config.Logging{
+		Level: "DEBUG", InvalidKeys: []string{"max_file_size_mb", "retention_days"},
+	}, loaded.Logging)
+}
+
+func TestStore_Load_loggingSectionThatIsNotAMappingIsReported(t *testing.T) {
+	// Given a logging section written as a scalar
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("openrouter_key: sk-test\nlogging: verbose\n"), 0o600))
+	store := NewStore(path)
+
+	// When loading it
+	loaded, err := store.Load()
+
+	// Then the key survives and the whole section is reported
+	require.NoError(t, err)
+	assert.Equal(t, "sk-test", loaded.OpenRouterKey)
+	assert.Equal(t, []string{"(section)"}, loaded.Logging.InvalidKeys)
+}
+
+func TestStore_Load_emptyLoggingSectionIsNotAnError(t *testing.T) {
+	// Given a logging key with no value
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("openrouter_key: sk-test\nlogging:\n"), 0o600))
+	store := NewStore(path)
+
+	// When loading it
+	loaded, err := store.Load()
+
+	// Then the section is simply empty
+	require.NoError(t, err)
+	assert.Equal(t, config.Logging{}, loaded.Logging)
+}

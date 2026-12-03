@@ -60,6 +60,9 @@ type appLifecycle struct {
 	log    *slog.Logger
 	closer io.Closer
 	once   sync.Once
+
+	mu        sync.Mutex
+	resources []func()
 }
 
 func newAppLifecycle(logsDir string, effective domainconfig.EffectiveLogging) *appLifecycle {
@@ -67,9 +70,26 @@ func newAppLifecycle(logsDir string, effective domainconfig.EffectiveLogging) *a
 	return &appLifecycle{log: logging.Module(root, "application"), closer: closer}
 }
 
-// Shutdown records the shutting down event once and closes the log file.
+// CloseOnShutdown registers a resource to release on Shutdown, before the log
+// file is closed, so errors from releasing it still reach the log. Resources
+// are released in reverse order of registration, like defers.
+func (a *appLifecycle) CloseOnShutdown(release func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.resources = append(a.resources, release)
+}
+
+// Shutdown releases the registered resources, records the shutting down event
+// and closes the log file, all once.
 func (a *appLifecycle) Shutdown() {
 	a.once.Do(func() {
+		a.mu.Lock()
+		resources := a.resources
+		a.resources = nil
+		a.mu.Unlock()
+		for i := len(resources) - 1; i >= 0; i-- {
+			resources[i]()
+		}
 		a.log.Info("Athena shutting down")
 		if err := a.closer.Close(); err != nil {
 			fmt.Fprintf(os.Stderr, "athena: closing log file: %v\n", err)
@@ -93,7 +113,7 @@ func failBeforeLogger(msg string, err error) {
 }
 
 // logConfigLoaded records the config outcome and, once, a WARN for an invalid
-// logging level. A missing config file is the normal first run, not a warning.
+// logging level and for each corrected logging value. A missing config file is the normal first run, not a warning.
 func logConfigLoaded(appLog *slog.Logger, effective domainconfig.EffectiveLogging, loadErr error) {
 	switch {
 	case loadErr == nil:
@@ -105,5 +125,8 @@ func logConfigLoaded(appLog *slog.Logger, effective domainconfig.EffectiveLoggin
 	}
 	if effective.InvalidLevel {
 		appLog.Warn("Invalid logging level, using INFO", "configured_level", effective.RawLevel)
+	}
+	for _, correction := range effective.Corrections {
+		appLog.Warn("Invalid logging setting", "correction", correction)
 	}
 }

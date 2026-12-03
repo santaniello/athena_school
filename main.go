@@ -4,7 +4,9 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	goruntime "runtime"
 	"time"
@@ -89,11 +91,13 @@ func main() {
 	if err != nil {
 		lifecycle.Fatal("opening database", err)
 	}
-	defer func() {
+	// Closed by the lifecycle before the log file, so a close error is logged
+	// whether shutdown comes from Wails OnShutdown, the defer or a fatal exit.
+	lifecycle.CloseOnShutdown(func() {
 		if err := db.Close(); err != nil {
 			appLog.Error("closing database failed", "error", err)
 		}
-	}()
+	})
 
 	profiles := profilefile.NewStore(profilePath)
 	keyValidator := openrouter.NewValidator("")
@@ -315,8 +319,10 @@ func main() {
 	})
 
 	if err != nil {
+		// OnShutdown may already have closed the log file, so stderr is the
+		// record that always survives.
 		appLog.Error("wails run failed", "error", err)
-		println("Error:", err.Error())
+		fmt.Fprintf(os.Stderr, "athena: wails run failed: %v\n", err)
 	}
 }
 

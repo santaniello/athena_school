@@ -31,14 +31,43 @@ func TestToLoggingConfig_mapsLevelAndSizesToBytes(t *testing.T) {
 }
 
 func TestParseLogLevel_mapsEveryName(t *testing.T) {
-	assert.Equal(t, slog.LevelDebug, parseLogLevel("DEBUG"))
-	assert.Equal(t, slog.LevelInfo, parseLogLevel("INFO"))
-	assert.Equal(t, slog.LevelWarn, parseLogLevel("WARN"))
-	assert.Equal(t, slog.LevelError, parseLogLevel("ERROR"))
+	// Given every level name and the slog level it stands for
+	want := map[string]slog.Level{
+		"DEBUG": slog.LevelDebug,
+		"INFO":  slog.LevelInfo,
+		"WARN":  slog.LevelWarn,
+		"ERROR": slog.LevelError,
+	}
+
+	for name, level := range want {
+		// When parsing the name
+		got := parseLogLevel(name)
+
+		// Then it maps to its slog level
+		assert.Equal(t, level, got, name)
+	}
 }
 
 func TestBuildVersion_neverEmpty(t *testing.T) {
-	assert.NotEmpty(t, buildVersion())
+	// Given a test binary, which has no stamped module version
+
+	// When reading the build version
+	got := buildVersion()
+
+	// Then a version is always reported
+	assert.NotEmpty(t, got)
+}
+
+func TestToLoggingConfig_hugeSizesNeverOverflow(t *testing.T) {
+	// Given sizes far beyond what fits in bytes
+	effective := domainconfig.Logging{MaxTotalSizeMB: 9_000_000_000_000, MaxFileSizeMB: 9_000_000_000_000}.Effective()
+
+	// When mapping them
+	got := toLoggingConfig(effective)
+
+	// Then the byte budgets stay positive (the defaults)
+	assert.Equal(t, int64(100<<20), got.MaxTotalSize)
+	assert.Equal(t, int64(20<<20), got.MaxFileSize)
 }
 
 func readLogLines(t *testing.T, dir string) []string {
@@ -87,10 +116,55 @@ func TestLogConfigLoaded_distinguishesMissingFileFromFailure(t *testing.T) {
 	logConfigLoaded(lifecycle.log, effective, errors.New("bad yaml"))
 	lifecycle.Shutdown()
 
-	// Then the first is INFO and the second a WARN with the error
+	// Then the first is INFO, the second a WARN with the error, and nothing else is logged
 	lines := readLogLines(t, dir)
+	require.Len(t, lines, 3)
 	assert.Contains(t, lines[0], `"level":"INFO"`)
 	assert.Contains(t, lines[0], "Config not found")
 	assert.Contains(t, lines[1], `"level":"WARN"`)
 	assert.Contains(t, lines[1], "bad yaml")
+}
+
+func TestLogConfigLoaded_warnsOncePerCorrectedSetting(t *testing.T) {
+	// Given settings with an unreadable key and a file size above the total
+	dir := t.TempDir()
+	effective := domainconfig.Logging{
+		MaxTotalSizeMB: 10, MaxFileSizeMB: 50, InvalidKeys: []string{"retention_days"},
+	}.Effective()
+	lifecycle := newAppLifecycle(dir, effective)
+
+	// When recording the config outcome
+	logConfigLoaded(lifecycle.log, effective, nil)
+	lifecycle.Shutdown()
+
+	// Then each correction is a WARN of its own
+	lines := readLogLines(t, dir)
+	require.Len(t, lines, 4)
+	assert.Contains(t, lines[1], `"level":"WARN"`)
+	assert.Contains(t, lines[1], "logging.retention_days could not be read")
+	assert.Contains(t, lines[2], `"level":"WARN"`)
+	assert.Contains(t, lines[2], "logging.max_file_size_mb (50)")
+}
+
+func TestAppLifecycle_releasesResourcesBeforeClosingTheLogFile(t *testing.T) {
+	// Given two resources registered with the lifecycle, the second failing to close
+	dir := t.TempDir()
+	lifecycle := newAppLifecycle(dir, domainconfig.Logging{}.Effective())
+	var released []string
+	lifecycle.CloseOnShutdown(func() { released = append(released, "first") })
+	lifecycle.CloseOnShutdown(func() {
+		released = append(released, "second")
+		lifecycle.log.Error("closing database failed", "error", "disk I/O")
+	})
+
+	// When shutting down twice (Wails OnShutdown, then the defer)
+	lifecycle.Shutdown()
+	lifecycle.Shutdown()
+
+	// Then resources are released once in reverse order and their error is logged before shutdown
+	assert.Equal(t, []string{"second", "first"}, released)
+	lines := readLogLines(t, dir)
+	require.Len(t, lines, 2)
+	assert.Contains(t, lines[0], "closing database failed")
+	assert.Contains(t, lines[1], `"msg":"Athena shutting down"`)
 }

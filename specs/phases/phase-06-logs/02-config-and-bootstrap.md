@@ -32,8 +32,13 @@ Depends on [6.1](01-logging-core.md).
 
 2. **Defaults for everything missing:** an absent section, an absent key or a zero value takes the
    default of 6.1 (for the three keys added for 6.3, the defaults of that spec: 30, 5 and 30 seconds). A negative number is invalid and takes the default. An invalid `level` takes
-   INFO and a WARN is recorded once at startup. The settings load once at startup; no runtime
-   change.
+   INFO and a WARN is recorded once at startup. A value of the wrong type in the section
+   (`retention_days: 7d`) makes only that key take its default, never the whole config fail to
+   load. A size above 1 TiB takes its default (no overflow converting to bytes), a
+   `max_file_size_mb` above `max_total_size_mb` is lowered to the total, and a
+   `db_wait_warn_seconds` not below `db_wait_timeout_seconds` makes both take their defaults.
+   Each of these corrections is also a WARN at startup. The settings load once at startup; no
+   runtime change.
 3. **The section is not written back** by `Save` when empty (`omitempty`), so existing config files
    are not changed by the settings screens, and saving the OpenRouter key or models never drops a
    user-edited `logging:` section.
@@ -46,7 +51,10 @@ Depends on [6.1](01-logging-core.md).
    5. Failures before the logger exists go to `stderr`. The `log.Fatalf` paths of `main.go`
       record the error in the logger first (when it exists), then exit.
 5. **Shutdown:** the logger records "Athena shutting down" and is closed in Wails `OnShutdown`
-   (new hook) and in a `defer` in `main`; `Close` is idempotent (6.1), so both can run.
+   (new hook) and in a `defer` in `main`; `Close` is idempotent (6.1), so both can run. Wails
+   calls `OnShutdown` before `wails.Run` returns, so resources that may log while closing (the
+   database) are registered with the lifecycle and released by the same shutdown, before the
+   log file closes, instead of in a later `defer`.
 6. **Only `main.go` and the bootstrap touch `infrastructure/logging`.** The `main.go` and
    `context_override.go` `log.Printf` calls move to the `application` logger here; nothing
    else changes.

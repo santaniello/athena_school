@@ -75,3 +75,54 @@ func TestLogging_Effective_acceptsEveryValidLevel(t *testing.T) {
 		assert.False(t, got.InvalidLevel, level)
 	}
 }
+
+func TestLogging_Effective_invalidKeysTakeTheDefaultAndAreReported(t *testing.T) {
+	// Given a section whose retention_days could not be read
+	logging := Logging{InvalidKeys: []string{"retention_days"}}
+
+	// When resolving
+	got := logging.Effective()
+
+	// Then the default applies and the key is reported
+	assert.Equal(t, 7, got.RetentionDays)
+	assert.Equal(t, []string{"logging.retention_days could not be read, using the default"}, got.Corrections)
+}
+
+func TestLogging_Effective_sizesAboveTheMaximumTakeTheDefault(t *testing.T) {
+	// Given sizes above the 1 TiB maximum
+	logging := Logging{MaxTotalSizeMB: maxLogSizeMB + 1, MaxFileSizeMB: maxLogSizeMB + 1}
+
+	// When resolving
+	got := logging.Effective()
+
+	// Then both take their default and each is reported
+	assert.Equal(t, 100, got.MaxTotalSizeMB)
+	assert.Equal(t, 20, got.MaxFileSizeMB)
+	assert.Len(t, got.Corrections, 2)
+}
+
+func TestLogging_Effective_fileSizeAboveTotalIsLoweredToTheTotal(t *testing.T) {
+	// Given a file size above the total size
+	logging := Logging{MaxTotalSizeMB: 100, MaxFileSizeMB: 500}
+
+	// When resolving
+	got := logging.Effective()
+
+	// Then the file size is lowered to the total and reported
+	assert.Equal(t, 100, got.MaxFileSizeMB)
+	assert.Equal(t, 100, got.MaxTotalSizeMB)
+	assert.Len(t, got.Corrections, 1)
+}
+
+func TestLogging_Effective_dbWaitWarnNotBelowTimeoutTakesTheDefaults(t *testing.T) {
+	// Given a warning that could never fire before the timeout
+	logging := Logging{DBWaitWarnSeconds: 60, DBWaitTimeoutSeconds: 30}
+
+	// When resolving
+	got := logging.Effective()
+
+	// Then both take their defaults and it is reported
+	assert.Equal(t, 5, got.DBWaitWarnSeconds)
+	assert.Equal(t, 30, got.DBWaitTimeoutSeconds)
+	assert.Len(t, got.Corrections, 1)
+}
