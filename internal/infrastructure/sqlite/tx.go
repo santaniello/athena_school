@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 )
 
 // sqlExecer is satisfied by both *sql.DB and *sql.Tx, letting every
@@ -33,12 +35,31 @@ func execer(ctx context.Context, db *sql.DB) sqlExecer {
 // transaction. It is the infrastructure implementation of any application
 // package's own Transactor port (see internal/application/ingest).
 type SQLTransactor struct {
-	db *sql.DB
+	db     *sql.DB
+	logger *slog.Logger
+	guard  poolGuard
+}
+
+// TransactorOption customizes a SQLTransactor at construction.
+type TransactorOption func(*SQLTransactor)
+
+// WithPoolHealth makes the transactor log storage events and watch the pool while a transaction
+// runs: a call waiting for the connection longer than warn is logged, and longer than timeout
+// fails with ErrConnectionWaitTimeout. A zero bound turns that check off.
+func WithPoolHealth(logger *slog.Logger, warn, timeout time.Duration) TransactorOption {
+	return func(t *SQLTransactor) {
+		t.logger = logger
+		t.guard = poolGuard{logger: logger, warn: warn, timeout: timeout}
+	}
 }
 
 // NewSQLTransactor creates a SQLTransactor backed by db.
-func NewSQLTransactor(db *sql.DB) *SQLTransactor {
-	return &SQLTransactor{db: db}
+func NewSQLTransactor(db *sql.DB, options ...TransactorOption) *SQLTransactor {
+	transactor := &SQLTransactor{db: db, logger: slog.New(slog.DiscardHandler)}
+	for _, option := range options {
+		option(transactor)
+	}
+	return transactor
 }
 
 // WithinTx begins a transaction, stashes it on the context passed to fn so
@@ -52,6 +73,7 @@ func NewSQLTransactor(db *sql.DB) *SQLTransactor {
 func (t *SQLTransactor) WithinTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
+		t.logger.Error("beginning transaction failed", append([]any{"error", err}, PoolStats(t.db)...)...)
 		return fmt.Errorf("sqlite: beginning transaction: %w", err)
 	}
 	committed := false
@@ -61,14 +83,23 @@ func (t *SQLTransactor) WithinTx(ctx context.Context, fn func(ctx context.Contex
 		}
 	}()
 
-	if err := fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
+	fnCtx, stopGuard := t.guard.watch(ctx, t.db)
+	fnErr := fn(context.WithValue(fnCtx, txKey{}, tx))
+	if timeout := stopGuard(); timeout != nil && fnErr != nil {
+		fnErr = fmt.Errorf("sqlite: %w: %v", timeout, fnErr)
+		t.logger.Error("timed out waiting for a database connection inside a transaction",
+			append([]any{"error", fnErr}, PoolStats(t.db)...)...)
+	}
+	if fnErr != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
-			return errors.Join(err, fmt.Errorf("sqlite: rolling back transaction: %w", rbErr))
+			t.logger.Error("rolling back transaction failed", "error", rbErr)
+			return errors.Join(fnErr, fmt.Errorf("sqlite: rolling back transaction: %w", rbErr))
 		}
-		return err
+		return fnErr
 	}
 
 	if err := tx.Commit(); err != nil {
+		t.logger.Error("committing transaction failed", append([]any{"error", err}, PoolStats(t.db)...)...)
 		return fmt.Errorf("sqlite: committing transaction: %w", err)
 	}
 	committed = true

@@ -16,10 +16,16 @@ linters:
     - bodyclose
     - sqlclosecheck
     - misspell
+    - forbidigo
   exclusions:
     paths:
       - frontend/node_modules
   settings:
+    forbidigo:
+      # Every module logs through the injected *slog.Logger (spec 6.3, decision 7).
+      forbid:
+        - pattern: ^log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln)$
+          msg: use the injected *slog.Logger instead of the standard log package
     gocritic:
       disabled-tags:
         - opinionated

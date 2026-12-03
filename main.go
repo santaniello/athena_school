@@ -87,15 +87,17 @@ func main() {
 	if thresholdsErr != nil {
 		lifecycle.Fatal("configuring retrieval thresholds", thresholdsErr)
 	}
-	db, err := sqlite.Open(dbPath)
+	storageLog := lifecycle.module("storage")
+	db, err := sqlite.Open(dbPath, sqlite.WithOpenLogger(storageLog))
 	if err != nil {
 		lifecycle.Fatal("opening database", err)
 	}
 	// Closed by the lifecycle before the log file, so a close error is logged
 	// whether shutdown comes from Wails OnShutdown, the defer or a fatal exit.
 	lifecycle.CloseOnShutdown(func() {
+		storageLog.Info("closing database", sqlite.PoolStats(db)...)
 		if err := db.Close(); err != nil {
-			appLog.Error("closing database failed", "error", err)
+			storageLog.Error("closing database failed", "error", err)
 		}
 	})
 
@@ -120,7 +122,9 @@ func main() {
 	knowledgeItems := sqlite.NewKnowledgeRepository(db)
 	knowledgeChunks := sqlite.NewChunkRepository(db)
 	messageSources := sqlite.NewMessageSourceRepository(db)
-	transactor := sqlite.NewSQLTransactor(db)
+	transactor := sqlite.NewSQLTransactor(db, sqlite.WithPoolHealth(storageLog,
+		time.Duration(effectiveLogging.DBWaitWarnSeconds)*time.Second,
+		time.Duration(effectiveLogging.DBWaitTimeoutSeconds)*time.Second))
 	vectorStore := vectorstore.New()
 	knowledgeLog := lifecycle.module("application")
 	indexLoader := applicationknowledge.NewIndexLoader(knowledgeChunks, vectorStore, modelResolver,
