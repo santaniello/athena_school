@@ -1,0 +1,229 @@
+package oplog
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// safeBuffer is a buffer several goroutines can write to and the test can read.
+type safeBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *safeBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *safeBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
+}
+
+func capture() (*slog.Logger, *safeBuffer) {
+	var buffer safeBuffer
+	return slog.New(slog.NewTextHandler(&buffer, nil)), &buffer
+}
+
+func run(tracer *Tracer, fn func() error) (err error) {
+	defer tracer.Begin("send_message", "session_id", "s-1")(&err)
+	return fn()
+}
+
+func TestBegin_whenTheOperationSucceeds_recordsStartAndFinishWithTheDuration(t *testing.T) {
+	// Given a tracer
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When an operation succeeds
+	err := run(tracer, func() error { return nil })
+
+	// Then both events carry the operation and the identifier, the end also the duration
+	require.NoError(t, err)
+	out := logged.String()
+	assert.Contains(t, out, "operation started")
+	assert.Contains(t, out, "operation finished")
+	assert.Equal(t, 2, strings.Count(out, "operation=send_message"))
+	assert.Equal(t, 2, strings.Count(out, "session_id=s-1"))
+	assert.Equal(t, 1, strings.Count(out, "duration_ms="))
+	assert.NotContains(t, out, "level=ERROR")
+}
+
+func TestBegin_whenTheOperationFails_recordsAnErrorWithTheCause(t *testing.T) {
+	// Given a tracer
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When an operation fails
+	err := run(tracer, func() error { return errors.New("disk full") })
+
+	// Then the end is an ERROR "failed" with the cause and the duration, and the error is untouched
+	require.EqualError(t, err, "disk full")
+	out := logged.String()
+	assert.Contains(t, out, "level=ERROR")
+	assert.Contains(t, out, "operation failed")
+	assert.Contains(t, out, `error="disk full"`)
+	assert.Contains(t, out, "duration_ms=")
+	assert.NotContains(t, out, "operation finished")
+}
+
+func TestBegin_whenTheContextIsCancelled_recordsAnInfoNotAnError(t *testing.T) {
+	// Given a tracer
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When an operation is cancelled
+	_ = run(tracer, func() error { return context.Canceled })
+
+	// Then it is recorded as cancelled at INFO
+	out := logged.String()
+	assert.Contains(t, out, "operation cancelled")
+	assert.NotContains(t, out, "level=ERROR")
+}
+
+func TestBegin_whenTheOperationBlocks_onlyTheStartEventExists(t *testing.T) {
+	// Given a tracer and an operation that has not returned
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		_ = run(tracer, func() error { <-release; return nil })
+	}()
+
+	// When time passes while it blocks
+	time.Sleep(50 * time.Millisecond)
+	out := logged.String()
+
+	// Then only the start event is in the file, which is how a hang shows up
+	assert.Contains(t, out, "operation started")
+	assert.NotContains(t, out, "operation finished")
+	assert.NotContains(t, out, "operation failed")
+	close(release)
+	<-finished
+}
+
+func TestBegin_whenTheOperationIsSlow_warnsOnceWithTheElapsedTimeAndStats(t *testing.T) {
+	// Given a short slow threshold and pool stats
+	logger, logged := capture()
+	tracer := NewWatchdog(20*time.Millisecond, func() []any { return []any{"in_use", 1} }).Tracer(logger)
+
+	// When an operation runs past the threshold and then ends
+	err := run(tracer, func() error { time.Sleep(120 * time.Millisecond); return nil })
+
+	// Then exactly one WARN names the operation, the identifier, the elapsed time and the stats,
+	// and the operation was not altered
+	require.NoError(t, err)
+	out := logged.String()
+	assert.Equal(t, 1, strings.Count(out, "operation still running"))
+	assert.Contains(t, out, "level=WARN")
+	assert.Contains(t, out, "elapsed_ms=")
+	assert.Contains(t, out, "in_use=1")
+	assert.Contains(t, out, "operation finished")
+}
+
+func TestBegin_whenTheOperationIsFast_writesNoWarning(t *testing.T) {
+	// Given a threshold much longer than the operation
+	logger, logged := capture()
+	tracer := NewWatchdog(time.Second, nil).Tracer(logger)
+
+	// When it ends quickly
+	_ = run(tracer, func() error { return nil })
+	time.Sleep(30 * time.Millisecond)
+
+	// Then nothing slow is recorded
+	assert.NotContains(t, logged.String(), "level=WARN")
+}
+
+func TestBegin_whenSeveralOperationsAreSlow_theGoroutineDumpIsWrittenOnce(t *testing.T) {
+	// Given two tracers of one watchdog
+	logger, logged := capture()
+	watchdog := NewWatchdog(10*time.Millisecond, nil)
+	first, second := watchdog.Tracer(logger), watchdog.Tracer(logger)
+
+	// When two operations run past the threshold
+	_ = run(first, func() error { time.Sleep(60 * time.Millisecond); return nil })
+	_ = run(second, func() error { time.Sleep(60 * time.Millisecond); return nil })
+
+	// Then both are reported, and the dump, with stacks, is written once and truncated
+	out := logged.String()
+	assert.Equal(t, 2, strings.Count(out, "operation still running"))
+	assert.Equal(t, 1, strings.Count(out, "goroutine dump of the first slow operation"))
+	assert.Contains(t, out, "goroutine")
+	assert.LessOrEqual(t, len(out), 3*maxDumpBytes)
+}
+
+func TestBegin_whenTheTracerIsNil_doesNothing(t *testing.T) {
+	// Given no tracer
+	var tracer *Tracer
+
+	// When tracing an operation
+	err := run(tracer, func() error { return nil })
+
+	// Then it just runs
+	assert.NoError(t, err)
+}
+
+func TestBegin_whenTheOperationPanics_recordsTheStackAndKeepsPanicking(t *testing.T) {
+	// Given a tracer
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When the operation panics
+	assert.PanicsWithValue(t, "boom", func() {
+		_ = run(tracer, func() error { panic("boom") })
+	})
+
+	// Then the panic is an ERROR with its stack
+	out := logged.String()
+	assert.Contains(t, out, "operation panicked")
+	assert.Contains(t, out, "panic=boom")
+	assert.Contains(t, out, "stack=")
+}
+
+func TestGo_whenTheGoroutinePanics_logsTheStackAndTheProcessSurvives(t *testing.T) {
+	// Given a tracer
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When a goroutine started through it panics
+	tracer.Go("stream_reply", func() { panic("boom") }, "session_id", "s-1")
+
+	// Then the file has the start, an ERROR with the stack and the identifier
+	require.Eventually(t, func() bool {
+		return strings.Contains(logged.String(), "operation panicked")
+	}, 2*time.Second, 5*time.Millisecond)
+	out := logged.String()
+	assert.Contains(t, out, "operation started")
+	assert.Contains(t, out, "level=ERROR")
+	assert.Contains(t, out, "session_id=s-1")
+	assert.Contains(t, out, "stack=")
+	assert.Equal(t, 1, strings.Count(out, "operation panicked"))
+}
+
+func TestGo_whenTheGoroutineSucceeds_recordsStartAndFinish(t *testing.T) {
+	// Given a tracer
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When a goroutine runs to the end
+	tracer.Go("index", func() {})
+
+	// Then it is finished in the log
+	require.Eventually(t, func() bool {
+		return strings.Contains(logged.String(), "operation finished")
+	}, 2*time.Second, 5*time.Millisecond)
+}

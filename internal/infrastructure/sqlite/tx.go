@@ -70,7 +70,8 @@ func NewSQLTransactor(db *sql.DB, options ...TransactorOption) *SQLTransactor {
 // A deferred best-effort rollback guards against fn panicking: db.go caps
 // the pool at one connection, so a transaction left open by an unwound
 // panic would otherwise wedge every later call behind busy_timeout.
-func (t *SQLTransactor) WithinTx(ctx context.Context, fn func(ctx context.Context) error) error {
+func (t *SQLTransactor) WithinTx(ctx context.Context, fn func(ctx context.Context) error) (err error) {
+	defer t.traceTransaction(callerName())(&err)
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.logger.Error("beginning transaction failed", append([]any{"error", err}, PoolStats(t.db)...)...)

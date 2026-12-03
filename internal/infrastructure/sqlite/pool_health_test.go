@@ -43,6 +43,9 @@ func TestWithinTx_whenAMethodIgnoresTheTransaction_failsWithTheConnectionTimeout
 	require.ErrorIs(t, err, ErrConnectionWaitTimeout)
 	assert.Less(t, time.Since(started), 5*time.Second)
 	out := logged.String()
+	assert.Contains(t, out, "transaction started")
+	assert.Contains(t, out, "caller=sqlite.TestWithinTx_whenAMethodIgnoresTheTransaction_failsWithTheConnectionTimeout")
+	assert.Contains(t, out, "transaction failed")
 	assert.Contains(t, out, "level=WARN")
 	assert.Contains(t, out, "waiting for a database connection")
 	assert.Contains(t, out, "wait_ms=")
@@ -68,9 +71,11 @@ func TestWithinTx_whenNothingWaitsForTheConnection_logsNothingAndKeepsTheResult(
 		return execErr
 	})
 
-	// Then a long transaction is not cut and nothing is logged
+	// Then a long transaction is not cut and nothing but its start and end is logged
 	require.NoError(t, err)
-	assert.Empty(t, logged.String())
+	assert.NotContains(t, logged.String(), "level=WARN")
+	assert.NotContains(t, logged.String(), "level=ERROR")
+	assert.Contains(t, logged.String(), "transaction finished")
 }
 
 func TestPoolStats_reportsTheConnectionsInUse(t *testing.T) {

@@ -162,7 +162,7 @@ func (s *Service) resolveContextLengthInBackground(
 	ctx context.Context, sessionID, model string, snapshot domainstudy.ContextUsage,
 	onContext ContextCallback, onContextUnavailable ContextUnavailableCallback,
 ) {
-	go func() {
+	s.Tracer().Go("resolve_context_length", func() {
 		length, err := s.catalog.RefreshContextLength(ctx, model)
 		if err != nil || length <= 0 {
 			if onContextUnavailable != nil {
@@ -189,5 +189,5 @@ func (s *Service) resolveContextLengthInBackground(
 			return
 		}
 		emitContextTransition(snapshot, newUsage, onContext)
-	}()
+	}, "session_id", sessionID)
 }

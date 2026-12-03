@@ -24,6 +24,7 @@ import (
 	applicationmindmap "github.com/santaniello/athena/internal/application/mindmap"
 	"github.com/santaniello/athena/internal/application/modelcatalog"
 	"github.com/santaniello/athena/internal/application/onboarding"
+	"github.com/santaniello/athena/internal/application/oplog"
 	applicationprogress "github.com/santaniello/athena/internal/application/progress"
 	applicationquiz "github.com/santaniello/athena/internal/application/quiz"
 	applicationreset "github.com/santaniello/athena/internal/application/reset"
@@ -100,6 +101,14 @@ func main() {
 			storageLog.Error("closing database failed", "error", err)
 		}
 	})
+
+	watchdog := oplog.NewWatchdog(
+		time.Duration(effectiveLogging.SlowOperationSeconds)*time.Second,
+		func() []any { return sqlite.PoolStats(db) },
+	)
+	tracerOf := func(module string) *oplog.Tracer { return watchdog.Tracer(lifecycle.module(module)) }
+	archLabTracer, quizTracer, mindMapTracer := tracerOf("arch-lab"), tracerOf("quiz"), tracerOf("mind-map")
+	appTracer := tracerOf("application")
 
 	profiles := profilefile.NewStore(profilePath)
 	keyValidator := openrouter.NewValidator("")
@@ -207,6 +216,7 @@ func main() {
 		)),
 		study.WithExerciseFeedback(exercisesource.NewFeedbackReader(feedbackService)),
 	)
+	studyService.SetTracer(tracerOf("study-session"))
 	folderService := folder.NewService(folders, studySessions, knowledgeService)
 
 	ingestedFiles := sqlite.NewIngestedFileRepository(db)
@@ -217,6 +227,13 @@ func main() {
 		applicationingest.WithModelResolver(modelResolver),
 		applicationingest.WithLogger(lifecycle.module("application")),
 	)
+
+	generationService.SetTracer(archLabTracer)
+	offerService.SetTracer(archLabTracer)
+	quizGenerationService.SetTracer(quizTracer)
+	quizOfferService.SetTracer(quizTracer)
+	mindMapGenerationService.SetTracer(mindMapTracer)
+	mindMapOfferService.SetTracer(mindMapTracer)
 
 	attemptService := applicationexercise.NewAttemptService(
 		sqlite.NewChallengeRepository(db), sqlite.NewRubricRepository(db), sqlite.NewAttemptRepository(db),
@@ -244,6 +261,10 @@ func main() {
 		applicationarchitecture.NewUnderstandingEvaluator(llmClient, exercisesource.NewProfiles(profiles)),
 		transactor, systemClock{},
 	)
+
+	attemptService.SetTracer(archLabTracer)
+	evaluationService.SetTracer(archLabTracer)
+	defenseService.SetTracer(archLabTracer)
 
 	historyService := applicationexercise.NewHistoryService(
 		challengeRepo, rubricRepo, sqlite.NewAttemptRepository(db), sqlite.NewSubmissionRepository(db),
@@ -319,8 +340,8 @@ func main() {
 		// immediately instead of blocking on SQLite decode/normalize first.
 		OnDomReady: func(ctx context.Context) {
 			appLog.Info("Athena ready")
-			go app.StartKnowledgeIndex(ctx)
-			go catalogService.Warm(ctx)
+			appTracer.Go("load_knowledge_index", func() { app.StartKnowledgeIndex(ctx) })
+			appTracer.Go("warm_model_catalog", func() { catalogService.Warm(ctx) })
 		},
 		OnShutdown: func(context.Context) {
 			lifecycle.Shutdown()

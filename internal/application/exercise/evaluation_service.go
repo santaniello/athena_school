@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 )
 
@@ -27,6 +28,7 @@ const (
 // user to retry. See
 // specs/phases/phase-03-architecture-lab/05-evaluation-engine.md.
 type EvaluationService struct {
+	oplog.Traced
 	challenges  domainexercise.ChallengeRepository
 	rubrics     domainexercise.RubricRepository
 	attempts    domainexercise.AttemptRepository
@@ -71,7 +73,8 @@ func NewEvaluationService(
 // is refused with ErrAttemptNotEvaluable. If the evaluator fails, returns
 // invalid output or the context is cancelled, the attempt becomes
 // EVALUATION_FAILED and the cause is returned.
-func (s *EvaluationService) Evaluate(ctx context.Context, attemptID string) (domainexercise.Evaluation, error) {
+func (s *EvaluationService) Evaluate(ctx context.Context, attemptID string) (_ domainexercise.Evaluation, err error) {
+	defer s.Tracer().Begin("evaluate_attempt", "attempt_id", attemptID)(&err)
 	attempt, err := s.attempts.Get(ctx, attemptID)
 	if err != nil {
 		return domainexercise.Evaluation{}, fmt.Errorf("exercise: getting attempt: %w", err)
