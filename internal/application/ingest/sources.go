@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 )
@@ -87,7 +86,7 @@ func (s *Service) RemoveSource(ctx context.Context, sessionID, itemID string) er
 	reconcileCtx, cancel := reconcileContext()
 	defer cancel()
 	if err := s.store.Remove(reconcileCtx, chunkIDs); err != nil {
-		log.Printf("knowledge index: evicting chunks of removed source %s: %v", itemID, err)
+		s.events().Warn("evicting chunks of removed source failed", "operation", "remove_source", "session_id", sessionID, "item_id", itemID, "error", err)
 	}
 	return nil
 }

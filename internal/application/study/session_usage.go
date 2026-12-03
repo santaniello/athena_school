@@ -3,13 +3,23 @@ package study
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 	domainstudy "github.com/santaniello/athena/internal/domain/study"
 )
 
 // Option customizes optional collaborators of a Service.
 type Option func(*Service)
+
+// WithLogger injects the module-scoped logger. Without it the service logs nothing.
+func WithLogger(logger *slog.Logger) Option {
+	return func(s *Service) { s.logger = logger }
+}
+
+// events returns the service logger, never nil.
+func (s *Service) events() *slog.Logger { return oplog.Safe(s.logger) }
 
 // WithUsageReader sets the reader behind SessionUsage.
 func WithUsageReader(reader domainllm.UsageReader) Option {

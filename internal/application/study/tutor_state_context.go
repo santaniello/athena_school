@@ -3,7 +3,6 @@ package study
 import (
 	"context"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -101,7 +100,7 @@ func (s *Service) loadTutorState(ctx context.Context, sessionID string) []domain
 	}
 	concepts, err := s.concepts.ListBySession(ctx, sessionID)
 	if err != nil {
-		log.Printf("study: reading tutor state of session %s: %v", sessionID, err)
+		s.events().Warn("reading tutor state failed", "session_id", sessionID, "error", err)
 		return nil
 	}
 	return concepts

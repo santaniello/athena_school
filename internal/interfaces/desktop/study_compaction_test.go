@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -56,12 +56,10 @@ func TestErrorCode_mapsPrePersistenceCompactionErrors(t *testing.T) {
 	assert.Equal(t, "message_too_large", errorCode(fmt.Errorf("x: %w", domainstudy.ErrMessageTooLarge)))
 }
 
-func captureLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
+// captureLog makes the app log into the returned buffer.
+func captureLog(app *App) *bytes.Buffer {
 	var buf bytes.Buffer
-	original := log.Writer()
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(original) })
+	app.logger = slog.New(slog.NewTextHandler(&buf, nil))
 	return &buf
 }
 
@@ -69,7 +67,7 @@ func TestApp_compactionHooks_emitEventsAndLogTheFailureWithoutLeakingTheRawError
 	// Given an app and a captured log
 	app, captured := newTestStudyApp(t, studymocks.NewMockSessionRepository(t), studymocks.NewMockMessageRepository(t),
 		llmmocks.NewMockProvider(t), profilemocks.NewMockStore(t), newFolderMock(t))
-	logs := captureLog(t)
+	logs := captureLog(app)
 	hooks := app.compactionHooks("session-1")
 
 	// When the three hooks fire
@@ -81,7 +79,7 @@ func TestApp_compactionHooks_emitEventsAndLogTheFailureWithoutLeakingTheRawError
 	assert.Equal(t, []StudyCompactingEvent{{SessionID: "session-1"}}, captured.compacting)
 	assert.Equal(t, []StudyCompactedEvent{{SessionID: "session-1", UsedTokens: 40, ContextLength: 100}}, captured.compacted)
 	assert.Equal(t, []StudyCompactionFailedEvent{{SessionID: "session-1", Reason: "invalid format"}}, captured.compactionFailed)
-	assert.Contains(t, logs.String(), `"session-1"`)
+	assert.Contains(t, logs.String(), "session_id=session-1")
 	assert.Contains(t, logs.String(), "secret provider detail")
 }
 
@@ -110,7 +108,7 @@ func TestApp_CompactStudySession_failure_returnsTheErrorEmitsFailedEventAndLogsI
 		Return(domainstudy.ConversationSummary{}, fmt.Errorf("raw detail: %w", study.ErrInvalidSummaryFormat))
 	app, captured := newTestStudyApp(t, sessions, messages, llmmocks.NewMockProvider(t), profiles, newFolderMock(t),
 		study.WithSummarizer(summarizer), study.WithSummaries(summaries))
-	logs := captureLog(t)
+	logs := captureLog(app)
 
 	// When the user retries the compaction
 	err := app.CompactStudySession("session-1")
@@ -195,4 +193,28 @@ func TestApp_GetStudySessionSummary_propagatesReadError(t *testing.T) {
 
 	// Then the error propagates
 	require.ErrorIs(t, err, readErr)
+}
+
+func TestApp_bindingErrors_logOnlyTheUnexpectedOnesAsError(t *testing.T) {
+	for name, run := range map[string]func(*App, error) string{
+		"exercise": func(a *App, err error) string { return a.exerciseError(err).Code },
+		"quiz":     func(a *App, err error) string { return a.quizError(err).Code },
+		"mind map": func(a *App, err error) string { return a.mindMapError(err).Code },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an app with a captured log
+			app := &App{}
+			logs := captureLog(app)
+
+			// When a cancelled and then an unknown error are mapped
+			run(app, context.Canceled)
+			assert.Empty(t, logs.String(), "an expected error is not logged")
+			code := run(app, errors.New("disk exploded"))
+
+			// Then only the unknown one is an ERROR with its detail
+			assert.Equal(t, "internal", code)
+			assert.Contains(t, logs.String(), "level=ERROR")
+			assert.Contains(t, logs.String(), "disk exploded")
+		})
+	}
 }

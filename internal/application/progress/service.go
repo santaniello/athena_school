@@ -3,8 +3,10 @@ package progress
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 	domainprogress "github.com/santaniello/athena/internal/domain/progress"
 	domainstudy "github.com/santaniello/athena/internal/domain/study"
@@ -18,10 +20,19 @@ type Service struct {
 	insights   *insightPorts // nil when the insights are not wired
 	// folderInsights is nil when the folder insights are not wired.
 	folderInsights *folderInsightPorts
+	logger         *slog.Logger
 }
 
 // Option configures a Service.
 type Option func(*Service)
+
+// WithLogger injects the module-scoped logger. Without it the service logs nothing.
+func WithLogger(logger *slog.Logger) Option {
+	return func(s *Service) { s.logger = logger }
+}
+
+// events returns the service logger, never nil.
+func (s *Service) events() *slog.Logger { return oplog.Safe(s.logger) }
 
 // NewService creates a Service backed by the given ports.
 func NewService(reader Reader, passScores PassScoreProvider, options ...Option) *Service {

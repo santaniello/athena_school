@@ -3,7 +3,6 @@ package progress
 import (
 	"context"
 	"fmt"
-	"log"
 
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 	domainprogress "github.com/santaniello/athena/internal/domain/progress"
@@ -36,7 +35,7 @@ func (s *Service) GetTopicDetail(ctx context.Context, sessionID string) (domainp
 	// still shows, with the insight as if none were stored.
 	detail.Insight, err = s.insightView(ctx, topic, passScore)
 	if err != nil {
-		log.Printf("progress: insight of topic %s unavailable: %v", topic.SessionID, err)
+		s.events().Warn("topic insight unavailable", "operation", "topic_detail", "session_id", topic.SessionID, "error", err)
 	}
 	return detail, nil
 }

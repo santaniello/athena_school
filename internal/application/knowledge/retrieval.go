@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"unicode/utf8"
 
@@ -109,7 +108,7 @@ func (s *Service) Retrieve(ctx context.Context, sessionID string, queries []stri
 		filtered := make([]domainknowledge.ScoredChunk, 0, len(survivors))
 		for _, sc := range survivors {
 			if _, dropped := orphaned[sc.Chunk.ItemID]; dropped {
-				log.Printf("knowledge: retrieval: dropping orphaned chunk %s (item %s no longer exists)", sc.Chunk.ID, sc.Chunk.ItemID)
+				s.events().Warn("dropping orphaned chunk, its item no longer exists", "operation", "retrieve", "chunk_id", sc.Chunk.ID, "item_id", sc.Chunk.ItemID)
 				continue
 			}
 			filtered = append(filtered, sc)

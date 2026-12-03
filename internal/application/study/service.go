@@ -6,6 +6,7 @@ package study
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	domainfolder "github.com/santaniello/athena/internal/domain/folder"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
@@ -62,6 +63,7 @@ type Service struct {
 	concepts       domainstudy.ConceptStateRepository
 	evidence       domainstudy.EvidenceRepository
 	inFlight       *inFlightCoordinator
+	logger         *slog.Logger
 }
 
 // NewService creates a Service backed by the given ports.

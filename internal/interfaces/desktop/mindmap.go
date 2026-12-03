@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"time"
 
@@ -108,7 +107,6 @@ func toMindMapError(err error) *MindMapError {
 	case errors.Is(err, context.DeadlineExceeded):
 		return &MindMapError{Code: mindMapCodeTimeout, Message: "the request took too long, try again"}
 	}
-	log.Printf("mind map binding failed: %v", err)
 	return &MindMapError{Code: mindMapCodeInternal, Message: "something went wrong"}
 }
 
@@ -207,7 +205,7 @@ func (a *App) GenerateMindMap(sessionID string) (MindMapSummaryDTO, error) {
 	defer release()
 	mindMap, err := a.mindMapGenerator.Generate(ctx, strings.TrimSpace(sessionID))
 	if err != nil {
-		return MindMapSummaryDTO{}, toMindMapError(err)
+		return MindMapSummaryDTO{}, a.mindMapError(err)
 	}
 	return toMindMapSummaryDTO(mindMap), nil
 }
@@ -223,7 +221,7 @@ func (a *App) RegenerateMindMap(id string) (MindMapDTO, error) {
 	defer release()
 	mindMap, err := a.mindMapGenerator.Regenerate(ctx, strings.TrimSpace(id))
 	if err != nil {
-		return MindMapDTO{}, toMindMapError(err)
+		return MindMapDTO{}, a.mindMapError(err)
 	}
 	return toMindMapDTO(mindMap), nil
 }
@@ -243,7 +241,7 @@ func (a *App) ListMindMaps() ([]MindMapSummaryDTO, error) {
 	}
 	summaries, err := a.mindMaps.ListMindMaps(a.ctx)
 	if err != nil {
-		return nil, toMindMapError(err)
+		return nil, a.mindMapError(err)
 	}
 	return toMindMapSummaryDTOs(summaries), nil
 }
@@ -261,7 +259,7 @@ func (a *App) ListSessionMindMaps(sessionID string) ([]MindMapSummaryDTO, error)
 	}
 	summaries, err := a.mindMaps.ListSessionMindMaps(a.ctx, sessionID)
 	if err != nil {
-		return nil, toMindMapError(err)
+		return nil, a.mindMapError(err)
 	}
 	return toMindMapSummaryDTOs(summaries), nil
 }
@@ -277,7 +275,7 @@ func (a *App) GetMindMap(id string) (MindMapDTO, error) {
 	}
 	mindMap, err := a.mindMaps.GetMindMap(a.ctx, id)
 	if err != nil {
-		return MindMapDTO{}, toMindMapError(err)
+		return MindMapDTO{}, a.mindMapError(err)
 	}
 	return toMindMapDTO(mindMap), nil
 }
@@ -293,7 +291,7 @@ func (a *App) SaveMindMapDiagram(id, diagramXML string) (MindMapDTO, error) {
 	}
 	mindMap, err := a.mindMaps.SaveDiagram(a.ctx, id, diagramXML)
 	if err != nil {
-		return MindMapDTO{}, toMindMapError(err)
+		return MindMapDTO{}, a.mindMapError(err)
 	}
 	return toMindMapDTO(mindMap), nil
 }
@@ -308,7 +306,7 @@ func (a *App) DeleteMindMap(id string) error {
 		return invalid
 	}
 	if err := a.mindMaps.DeleteMindMap(a.ctx, id); err != nil {
-		return toMindMapError(err)
+		return a.mindMapError(err)
 	}
 	return nil
 }
@@ -325,7 +323,7 @@ func (a *App) GetPendingMindMapOffer(sessionID string) (*MindMapOfferDTO, error)
 	}
 	offer, found, err := a.mindMapOffers.GetPending(a.ctx, sessionID)
 	if err != nil {
-		return nil, toMindMapError(err)
+		return nil, a.mindMapError(err)
 	}
 	if !found {
 		return nil, nil
@@ -363,7 +361,7 @@ func (a *App) AcceptMindMapOffer(offerID string) (MindMapSummaryDTO, error) {
 	defer release()
 	summary, err := a.mindMapOffers.Accept(ctx, offerID)
 	if err != nil {
-		return MindMapSummaryDTO{}, toMindMapError(err)
+		return MindMapSummaryDTO{}, a.mindMapError(err)
 	}
 	// The call outlives the chat that made it, so the session is told apart from
 	// the returned card, which only the original chat instance receives.
@@ -381,7 +379,17 @@ func (a *App) DeclineMindMapOffer(offerID string) error {
 		return mindMapInvalidInput("offer id is required")
 	}
 	if err := a.mindMapOffers.Decline(a.ctx, offerID); err != nil {
-		return toMindMapError(err)
+		return a.mindMapError(err)
 	}
 	return nil
+}
+
+// mindMapError maps err to its coded form and records the unexpected ones: an error with no
+// specific code is an internal failure, logged with its detail.
+func (a *App) mindMapError(err error) *MindMapError {
+	coded := toMindMapError(err)
+	if coded.Code == mindMapCodeInternal {
+		a.events().Error("mind map binding failed", "error", err)
+	}
+	return coded
 }

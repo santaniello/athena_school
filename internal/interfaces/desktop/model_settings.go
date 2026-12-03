@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"log/slog"
+
 	"github.com/santaniello/athena/internal/application/settings"
 	domainconfig "github.com/santaniello/athena/internal/domain/config"
 )
@@ -99,6 +101,11 @@ func (a *App) ListSelectableModels() (SelectableModelsResult, error) {
 
 // Option customizes an App at construction.
 type Option func(*App)
+
+// WithLogger injects the module-scoped logger of the bindings.
+func WithLogger(logger *slog.Logger) Option {
+	return func(a *App) { a.logger = logger }
+}
 
 // WithModelSettings wires the per-feature model settings use cases.
 func WithModelSettings(service *settings.Service) Option {

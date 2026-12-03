@@ -191,12 +191,13 @@ func TestSendMessage_whenTheStateReadFails_theTurnRunsWithoutTheBlockAndLogsIt(t
 	concepts := studymocks.NewMockConceptStateRepository(t)
 	concepts.EXPECT().ListBySession(context.Background(), "session-1").Return(nil, errors.New("db down")).Once()
 
-	outcome, err := streamReplyWith(t, []string{"ok"}, WithConceptStates(concepts))
+	outcome, err := streamReplyWith(t, []string{"ok"}, WithConceptStates(concepts), WithLogger(logOf(logged)))
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"ok"}, outcome.received)
 	assert.Len(t, outcome.prompt, 1)
-	assert.Contains(t, logged.String(), "reading tutor state of session session-1: db down")
+	assert.Contains(t, logged.String(), "reading tutor state failed")
+	assert.Contains(t, logged.String(), "db down")
 }
 
 func TestFixedPromptTokens_countsTheTutorStateAllowanceOnlyWhenThereIsState(t *testing.T) {
@@ -317,7 +318,7 @@ func TestSendMessage_whenTheStateReadFails_noRoomIsReservedAndNoBlockIsSent(t *t
 	atThreshold := compactionWindow*80/100 - fixedCompactionTokens() - tutorStateAllowanceTokens - pending
 	concepts := studymocks.NewMockConceptStateRepository(t)
 	concepts.EXPECT().ListBySession(context.Background(), "session-1").Return(nil, errors.New("db down")).Once()
-	f := newCompactionFixture(t, WithConceptStates(concepts))
+	f := newCompactionFixture(t, WithConceptStates(concepts), WithLogger(logOf(logged)))
 	history := []domainstudy.Message{
 		tokenMessage("m1", domainstudy.RoleUser, atThreshold-3*50),
 		tokenMessage("m2", domainstudy.RoleAssistant, 50),
@@ -339,5 +340,5 @@ func TestSendMessage_whenTheStateReadFails_noRoomIsReservedAndNoBlockIsSent(t *t
 	// Then the budget did not count the block, the prompt has none, and the failure was logged once
 	assert.Equal(t, 0, started)
 	assert.Len(t, request.Messages, 1+len(history))
-	assert.Equal(t, 1, strings.Count(logged.String(), "reading tutor state of session session-1"))
+	assert.Equal(t, 1, strings.Count(logged.String(), "reading tutor state failed"))
 }

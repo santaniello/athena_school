@@ -5,7 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -49,14 +49,15 @@ func existingConceptStates(count int) []domainstudy.ConceptState {
 	return states
 }
 
-// captureLog collects what the package logs until the test ends.
+// captureLog returns the buffer that receives what a logger made by logOf writes.
 func captureLog(t *testing.T) *bytes.Buffer {
 	t.Helper()
-	var logged bytes.Buffer
-	original := log.Writer()
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(original) })
-	return &logged
+	return &bytes.Buffer{}
+}
+
+// logOf returns a logger that writes into buffer.
+func logOf(buffer *bytes.Buffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buffer, nil))
 }
 
 func TestSendMessage_storesTheStateReport_andHidesTheBlock(t *testing.T) {
@@ -147,13 +148,13 @@ func TestSendMessage_keepsTheReplyAndWritesNothing_whenTheMarkerIsBad(t *testing
 	// When the reply streams
 	outcome, err := streamReplyWith(t, stateReplyChunks(
 		`{"concept":"secret-topic","status":"MASTERED"}`,
-	), WithConceptStates(concepts))
+	), WithConceptStates(concepts), WithLogger(logOf(logged)))
 
 	// Then the reply is delivered and stored without the block, and the log has no message content
 	require.NoError(t, err)
 	assert.Equal(t, "Good point.\n\n", joined(outcome.received))
 	assert.Equal(t, "Good point.", outcome.stored.Content)
-	assert.Contains(t, logged.String(), "session-1")
+	assert.Contains(t, logged.String(), "session_id=session-1")
 	assert.NotContains(t, logged.String(), "secret-topic")
 }
 
@@ -248,12 +249,13 @@ func TestSendMessage_doesNotFailTheReply_whenTheStateRepositoryFails(t *testing.
 			// When the reply streams
 			outcome, err := streamReplyWith(t, stateReplyChunks(
 				`{"concept":"fresh","status":"INTRODUCED","strategy":"GUIDED_PRACTICE"}`,
-			), WithConceptStates(concepts))
+			), WithConceptStates(concepts), WithLogger(logOf(logged)))
 
 			// Then the turn still succeeds with its stored reply, and the failure is logged
 			require.NoError(t, err)
 			assert.Equal(t, "Good point.", outcome.stored.Content)
-			assert.Contains(t, logged.String(), "storing tutor state of session session-1: disk full")
+			assert.Contains(t, logged.String(), "storing tutor state failed")
+			assert.Contains(t, logged.String(), "disk full")
 		})
 	}
 }

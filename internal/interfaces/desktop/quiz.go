@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"strings"
 	"time"
 
@@ -109,7 +108,6 @@ func toQuizError(err error) *QuizError {
 	case errors.Is(err, context.Canceled):
 		return &QuizError{Code: quizCodeCancelled, Message: "cancelled"}
 	}
-	log.Printf("quiz binding failed: %v", err)
 	return &QuizError{Code: quizCodeInternal, Message: "something went wrong"}
 }
 
@@ -240,7 +238,7 @@ func (a *App) GenerateQuiz(sessionID string, count int, difficulty string) (Quiz
 	defer release()
 	quiz, err := a.quizGenerator.Generate(ctx, strings.TrimSpace(sessionID), spec)
 	if err != nil {
-		return QuizSummaryDTO{}, toQuizError(err)
+		return QuizSummaryDTO{}, a.quizError(err)
 	}
 	return toQuizSummaryDTO(quiz), nil
 }
@@ -260,7 +258,7 @@ func (a *App) ListQuizzes() ([]QuizSummaryDTO, error) {
 	}
 	summaries, err := a.quizzes.ListQuizzes(a.ctx)
 	if err != nil {
-		return nil, toQuizError(err)
+		return nil, a.quizError(err)
 	}
 	return toQuizSummaryDTOs(summaries), nil
 }
@@ -272,7 +270,7 @@ func (a *App) GetQuiz(id string) (QuizDTO, error) {
 	}
 	quiz, err := a.quizzes.GetQuiz(a.ctx, id)
 	if err != nil {
-		return QuizDTO{}, toQuizError(err)
+		return QuizDTO{}, a.quizError(err)
 	}
 	dto := QuizDTO{
 		ID: quiz.ID, SessionTitle: quiz.SessionTitle, Difficulty: string(quiz.Difficulty),
@@ -298,7 +296,7 @@ func (a *App) SubmitQuizAttempt(quizID string, selections []QuizSelectionDTO) (Q
 	}
 	attempt, err := a.quizzes.SubmitAttempt(a.ctx, quizID, chosen)
 	if err != nil {
-		return QuizAttemptSummaryDTO{}, toQuizError(err)
+		return QuizAttemptSummaryDTO{}, a.quizError(err)
 	}
 	return toQuizAttemptSummaryDTO(attempt), nil
 }
@@ -310,7 +308,7 @@ func (a *App) ListQuizAttempts(quizID string) ([]QuizAttemptSummaryDTO, error) {
 	}
 	attempts, err := a.quizzes.ListAttempts(a.ctx, quizID)
 	if err != nil {
-		return nil, toQuizError(err)
+		return nil, a.quizError(err)
 	}
 	dtos := make([]QuizAttemptSummaryDTO, 0, len(attempts))
 	for _, attempt := range attempts {
@@ -327,7 +325,7 @@ func (a *App) GetQuizAttemptResult(attemptID string) (QuizAttemptResultDTO, erro
 	}
 	result, err := a.quizzes.GetAttemptResult(a.ctx, attemptID)
 	if err != nil {
-		return QuizAttemptResultDTO{}, toQuizError(err)
+		return QuizAttemptResultDTO{}, a.quizError(err)
 	}
 	answers := make(map[string]domainquiz.Answer, len(result.Attempt.Answers))
 	for _, answer := range result.Attempt.Answers {
@@ -356,7 +354,7 @@ func (a *App) DeleteQuiz(id string) error {
 		return quizUnavailable()
 	}
 	if err := a.quizzes.DeleteQuiz(a.ctx, id); err != nil {
-		return toQuizError(err)
+		return a.quizError(err)
 	}
 	return nil
 }
@@ -386,7 +384,7 @@ func (a *App) ListSessionQuizzes(sessionID string) ([]QuizSummaryDTO, error) {
 	}
 	summaries, err := a.quizzes.ListSessionQuizzes(a.ctx, sessionID)
 	if err != nil {
-		return nil, toQuizError(err)
+		return nil, a.quizError(err)
 	}
 	return toQuizSummaryDTOs(summaries), nil
 }
@@ -404,7 +402,7 @@ func (a *App) GetPendingQuizOffer(sessionID string) (*QuizOfferDTO, error) {
 	}
 	offer, found, err := a.quizOffers.GetPending(a.ctx, sessionID)
 	if err != nil {
-		return nil, toQuizError(err)
+		return nil, a.quizError(err)
 	}
 	if !found {
 		return nil, nil
@@ -444,7 +442,7 @@ func (a *App) AcceptQuizOffer(offerID string, count int, difficulty string) (Qui
 	defer release()
 	summary, err := a.quizOffers.Accept(ctx, offerID, spec)
 	if err != nil {
-		return QuizSummaryDTO{}, toQuizError(err)
+		return QuizSummaryDTO{}, a.quizError(err)
 	}
 	// The call outlives the chat that made it, so the session is told apart from
 	// the returned card, which only the original chat instance receives.
@@ -462,7 +460,17 @@ func (a *App) DeclineQuizOffer(offerID string) error {
 		return quizInvalidInput("offer id is required")
 	}
 	if err := a.quizOffers.Decline(a.ctx, offerID); err != nil {
-		return toQuizError(err)
+		return a.quizError(err)
 	}
 	return nil
+}
+
+// quizError maps err to its coded form and records the unexpected ones: an error with no
+// specific code is an internal failure, logged with its detail.
+func (a *App) quizError(err error) *QuizError {
+	coded := toQuizError(err)
+	if coded.Code == quizCodeInternal {
+		a.events().Error("quiz binding failed", "error", err)
+	}
+	return coded
 }

@@ -108,7 +108,8 @@ func main() {
 	// loader and the summary window; the Settings screen updates it, so a
 	// model change applies to the next call without a restart.
 	modelResolver := domainllm.NewOverridableResolver()
-	llmClient := openrouter.NewClient("", cfg.OpenRouterKey, usageRepo, openrouter.WithModelResolver(modelResolver))
+	llmClient := openrouter.NewClient("", cfg.OpenRouterKey, usageRepo,
+		openrouter.WithModelResolver(modelResolver), openrouter.WithLogger(lifecycle.module("openrouter")))
 	settingsService := settings.NewService(configStore, llmClient, modelResolver)
 	if err := settingsService.ApplyStored(); err != nil {
 		appLog.Warn("applying stored model settings failed", "error", err)
@@ -121,8 +122,11 @@ func main() {
 	messageSources := sqlite.NewMessageSourceRepository(db)
 	transactor := sqlite.NewSQLTransactor(db)
 	vectorStore := vectorstore.New()
-	indexLoader := applicationknowledge.NewIndexLoader(knowledgeChunks, vectorStore, modelResolver)
-	knowledgeService := applicationknowledge.NewService(knowledgeItems, llmClient, knowledgeChunks, transactor, vectorStore, indexLoader, retrievalThresholds)
+	knowledgeLog := lifecycle.module("application")
+	indexLoader := applicationknowledge.NewIndexLoader(knowledgeChunks, vectorStore, modelResolver,
+		applicationknowledge.WithIndexLoaderLogger(knowledgeLog))
+	knowledgeService := applicationknowledge.NewService(knowledgeItems, llmClient, knowledgeChunks, transactor, vectorStore, indexLoader, retrievalThresholds,
+		applicationknowledge.WithLogger(knowledgeLog))
 	queryEnricher := applicationknowledge.NewHydeEnricher(llmClient)
 	catalogService := modelcatalog.NewService(llmClient)
 	contextResolver := newContextResolver(catalogService, appLog)
@@ -186,6 +190,7 @@ func main() {
 	studyService := study.NewService(
 		studySessions, studyMessages, llmClient, profiles, folders, knowledgeService, transactor, contextResolver,
 		messageSources, knowledgeService, queryEnricher,
+		study.WithLogger(lifecycle.module("study-session")),
 		study.WithUsageReader(usageRepo),
 		study.WithSummarizer(study.NewSummarizer(llmClient, profiles, study.WithSummaryModelWindow(summaryWindow))),
 		study.WithSummaryWindow(summaryWindow),
@@ -206,6 +211,7 @@ func main() {
 		knowledgeChunks, ingestedFiles, knowledgeItems, knowledgeDocuments, llmClient, transactor, vectorStore, indexLoader,
 		webfetch.New(),
 		applicationingest.WithModelResolver(modelResolver),
+		applicationingest.WithLogger(lifecycle.module("application")),
 	)
 
 	attemptService := applicationexercise.NewAttemptService(
@@ -249,15 +255,17 @@ func main() {
 			sqlite.NewInsightRepository(db), applicationprogress.NewInsightGenerator(llmClient),
 			progresssource.NewProfiles(profiles), systemClock{},
 		),
+		applicationprogress.WithLogger(lifecycle.module("progress")),
 		applicationprogress.WithFolderInsights(sqlite.NewFolderInsightRepository(db), applicationprogress.NewFolderInsightGenerator(llmClient)),
 	)
 
 	resetter := sqlite.NewResetter(db)
-	resetService := applicationreset.NewService(resetter, vectorStore)
+	resetService := applicationreset.NewService(resetter, vectorStore, applicationreset.WithLogger(lifecycle.module("application")))
 
 	app := desktop.NewApp(
 		onboardingService, profiles, configStore, studyService, folderService, knowledgeService,
 		ingestService, llmClient, indexLoader, resetService,
+		desktop.WithLogger(lifecycle.module("application")),
 		desktop.WithModelSettings(settingsService),
 		desktop.WithAttemptService(attemptService),
 		desktop.WithGenerationService(generationService),

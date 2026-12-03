@@ -3,7 +3,6 @@ package study
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -122,7 +121,7 @@ func (s *Service) streamAndPersist(
 		// Best effort: a missed offer is a normal reply and the user can ask
 		// again, but the failure is logged so it can be diagnosed.
 		if err := s.offers.CreateOffer(ctx, sessionID, assistantMessage.ID, offered); err != nil {
-			log.Printf("study: creating %s offer for session %s: %v", offered, sessionID, err)
+			s.events().Warn("creating offer failed", "operation", "create_offer", "offer_kind", offered, "session_id", sessionID, "error", err)
 		}
 	}
 

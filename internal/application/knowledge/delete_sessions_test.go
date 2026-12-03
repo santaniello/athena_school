@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,15 +16,10 @@ import (
 	knowledgemocks "github.com/santaniello/athena/internal/domain/knowledge/mocks"
 )
 
-// captureLog redirects the standard logger into the returned buffer for the
-// duration of the test.
-func captureLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
+// capturedLogger returns a logger writing into the returned buffer.
+func capturedLogger() (*slog.Logger, *bytes.Buffer) {
 	var buffer bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&buffer)
-	t.Cleanup(func() { log.SetOutput(previous) })
-	return &buffer
+	return slog.New(slog.NewTextHandler(&buffer, nil)), &buffer
 }
 
 func newSessionDeleteService(
@@ -52,7 +47,8 @@ func TestDeleteSessionsWithKnowledge_collectsChunkIDsBeforeTheDelete_thenEvictsT
 	tx := txmocks.NewMockTransactor(t)
 	runWithinTx(tx)
 	service := newSessionDeleteService(chunks, tx, store, passingIndexGuard(t))
-	logged := captureLog(t)
+	logger, logged := capturedLogger()
+	service.logger = logger
 
 	// When deleting them together with their knowledge
 	err := service.DeleteSessionsWithKnowledge(ctx, []string{"session-a", "session-b"}, func(context.Context) error {
@@ -136,7 +132,8 @@ func TestDeleteSessionsWithKnowledge_succeeds_whenTheIndexEvictionFails_afterThe
 	tx := txmocks.NewMockTransactor(t)
 	runWithinTx(tx)
 	service := newSessionDeleteService(chunks, tx, store, passingIndexGuard(t))
-	logged := captureLog(t)
+	logger, logged := capturedLogger()
+	service.logger = logger
 
 	// When deleting
 	err := service.DeleteSessionsWithKnowledge(ctx, []string{"session-a"}, func(context.Context) error { return nil })
