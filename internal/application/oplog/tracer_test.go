@@ -200,7 +200,7 @@ func TestGo_whenTheGoroutinePanics_logsTheStackAndTheProcessSurvives(t *testing.
 	tracer := NewWatchdog(0, nil).Tracer(logger)
 
 	// When a goroutine started through it panics
-	tracer.Go("stream_reply", func() { panic("boom") }, "session_id", "s-1")
+	tracer.Go("stream_reply", func() error { panic("boom") }, "session_id", "s-1")
 
 	// Then the file has the start, an ERROR with the stack and the identifier
 	require.Eventually(t, func() bool {
@@ -220,10 +220,39 @@ func TestGo_whenTheGoroutineSucceeds_recordsStartAndFinish(t *testing.T) {
 	tracer := NewWatchdog(0, nil).Tracer(logger)
 
 	// When a goroutine runs to the end
-	tracer.Go("index", func() {})
+	tracer.Go("index", func() error { return nil })
 
 	// Then it is finished in the log
 	require.Eventually(t, func() bool {
 		return strings.Contains(logged.String(), "operation finished")
 	}, 2*time.Second, 5*time.Millisecond)
+}
+
+func TestGo_whenTheFunctionReturnsAnError_recordsAFailedOperation(t *testing.T) {
+	// Given a tracer
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When a goroutine returns an error
+	tracer.Go("index", func() error { return errors.New("disk full") })
+
+	// Then the end is an ERROR "failed", not "finished"
+	require.Eventually(t, func() bool { return strings.Contains(logged.String(), "operation failed") }, 2*time.Second, 5*time.Millisecond)
+	assert.NotContains(t, logged.String(), "operation finished")
+}
+
+func TestGo_whenTheTracerIsNil_runsTheFunction(t *testing.T) {
+	// Given no tracer
+	var tracer *Tracer
+	done := make(chan struct{})
+
+	// When starting a goroutine through it
+	tracer.Go("index", func() error { close(done); return nil })
+
+	// Then the function runs
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the function did not run")
+	}
 }

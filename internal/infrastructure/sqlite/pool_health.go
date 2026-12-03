@@ -83,6 +83,7 @@ func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db 
 	defer ticker.Stop()
 	var waitingSince time.Time
 	warned := false
+	lastWaitDuration := db.Stats().WaitDuration
 	for {
 		select {
 		case <-done:
@@ -90,7 +91,14 @@ func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db 
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			if db.Stats().WaitCount <= baseline {
+			stats := db.Stats()
+			if stats.WaitDuration != lastWaitDuration {
+				// A waiter ended (served or cancelled): what is still counted may be gone, so start over.
+				lastWaitDuration = stats.WaitDuration
+				baseline, waitingSince, warned = stats.WaitCount, time.Time{}, false
+				continue
+			}
+			if stats.WaitCount <= baseline {
 				continue
 			}
 			if waitingSince.IsZero() {

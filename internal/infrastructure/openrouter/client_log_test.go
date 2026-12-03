@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
@@ -33,7 +32,7 @@ func TestClient_Chat_logsStartAndFinishWithoutPromptOrResponse(t *testing.T) {
 	}))
 	defer server.Close()
 	recorder := mocks.NewMockUsageRecorder(t)
-	recorder.EXPECT().Record(mock.Anything, usageEntryMatcher("sess-1", "anthropic/claude-sonnet-4.5", 10, 15, 0.0012)).Return(nil).Once()
+	recorder.EXPECT().Record(context.Background(), usageEntryMatcher("sess-1", "anthropic/claude-sonnet-4.5", 10, 15, 0.0012)).Return(nil).Once()
 	logger, logged := capturedLogger()
 	client := NewClient(server.URL, "sk-or-secret-key", recorder, WithLogger(logger))
 
@@ -71,7 +70,7 @@ func TestClient_Chat_logsTheFallbackWhenCreditsRunOut(t *testing.T) {
 	}))
 	defer server.Close()
 	recorder := mocks.NewMockUsageRecorder(t)
-	recorder.EXPECT().Record(mock.Anything, mock.AnythingOfType("llm.UsageEntry")).Return(nil).Once()
+	recorder.EXPECT().Record(context.Background(), usageEntryMatcher("sess-1", domainllm.FreeFallbackModel, 0, 0, 0)).Return(nil).Once()
 	logger, logged := capturedLogger()
 	client := NewClient(server.URL, "sk-or-valid", recorder, WithLogger(logger))
 
@@ -124,6 +123,48 @@ func TestClient_Chat_marksATimeoutInTheFailedEvent(t *testing.T) {
 	_, err := client.Chat(ctx, domainllm.ChatRequest{Task: domainllm.TaskStudy})
 
 	// Then the failure is flagged as a timeout
+	require.Error(t, err)
+	assert.Contains(t, logged.String(), "timeout=true")
+}
+
+func TestClient_EmbeddingsBatch_whenTheResultCountIsWrong_logsOnlyTheFailure(t *testing.T) {
+	// Given a provider answering fewer embeddings than inputs
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"embedding": []float64{1}}}})
+	}))
+	defer server.Close()
+	recorder := mocks.NewMockUsageRecorder(t)
+	recorder.EXPECT().Record(context.Background(), usageEntryMatcher("sess-1", domainllm.EmbeddingModel, 0, 0, 0)).Return(nil).Once()
+	logger, logged := capturedLogger()
+	client := NewClient(server.URL, "sk-or-valid", recorder, WithLogger(logger))
+
+	// When requesting two embeddings
+	_, err := client.EmbeddingsBatch(context.Background(), domainllm.EmbeddingBatchRequest{SessionID: "sess-1", Inputs: []string{"a", "b"}})
+
+	// Then the call failed, and the file has a failure and no finish
+	require.Error(t, err)
+	assert.Contains(t, logged.String(), "provider request failed")
+	assert.NotContains(t, logged.String(), "provider request finished")
+}
+
+func TestClient_ChatStream_whenTheStreamStalls_marksATimeout(t *testing.T) {
+	// Given a provider that sends the headers and then goes quiet
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	defer server.Close()
+	defer close(release)
+	logger, logged := capturedLogger()
+	client := NewClient(server.URL, "sk-or-valid", mocks.NewMockUsageRecorder(t), WithLogger(logger))
+	client.streamIdleTimeout = 30 * time.Millisecond
+
+	// When streaming
+	_, err := client.ChatStream(context.Background(), domainllm.ChatRequest{Task: domainllm.TaskStudy}, func(string) error { return nil })
+
+	// Then the failure is a timeout, not a manual cancellation
 	require.Error(t, err)
 	assert.Contains(t, logged.String(), "timeout=true")
 }

@@ -340,8 +340,8 @@ func main() {
 		// immediately instead of blocking on SQLite decode/normalize first.
 		OnDomReady: func(ctx context.Context) {
 			appLog.Info("Athena ready")
-			appTracer.Go("load_knowledge_index", func() { app.StartKnowledgeIndex(ctx) })
-			appTracer.Go("warm_model_catalog", func() { catalogService.Warm(ctx) })
+			appTracer.Go("load_knowledge_index", func() error { app.StartKnowledgeIndex(ctx); return nil })
+			appTracer.Go("warm_model_catalog", func() error { catalogService.Warm(ctx); return nil })
 		},
 		OnShutdown: func(context.Context) {
 			lifecycle.Shutdown()

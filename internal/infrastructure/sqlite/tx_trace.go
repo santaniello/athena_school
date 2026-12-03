@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"fmt"
 	"runtime"
 	"strings"
 	"time"
@@ -13,6 +14,11 @@ func (t *SQLTransactor) traceTransaction(caller string) func(err *error) {
 	started := time.Now()
 	t.logger.Info("transaction started", "operation", "transaction", "caller", caller)
 	return func(err *error) {
+		if recovered := recover(); recovered != nil {
+			t.logger.Error("transaction panicked", "operation", "transaction", "caller", caller,
+				"duration_ms", time.Since(started).Milliseconds(), "panic", fmt.Sprint(recovered))
+			panic(recovered)
+		}
 		attrs := []any{"operation", "transaction", "caller", caller, "duration_ms", time.Since(started).Milliseconds()}
 		if err != nil && *err != nil {
 			t.logger.Error("transaction failed", append(attrs, "error", *err)...)

@@ -126,3 +126,19 @@ func TestOpen_whenTheDatabaseCannotBeOpened_logsAnError(t *testing.T) {
 	assert.Contains(t, logged.String(), "level=ERROR")
 	assert.Contains(t, logged.String(), "opening database failed")
 }
+
+func TestWithinTx_whenTheFunctionPanics_logsAPanicNotASuccess(t *testing.T) {
+	// Given a transactor with a logger
+	db := newTestDB(t)
+	logger, logged := capturedLogger()
+	transactor := NewSQLTransactor(db, WithPoolHealth(logger, 0, 0))
+
+	// When the function panics
+	assert.PanicsWithValue(t, "boom", func() {
+		_ = transactor.WithinTx(context.Background(), func(context.Context) error { panic("boom") })
+	})
+
+	// Then the file says the transaction panicked and never that it finished
+	assert.Contains(t, logged.String(), "transaction panicked")
+	assert.NotContains(t, logged.String(), "transaction finished")
+}

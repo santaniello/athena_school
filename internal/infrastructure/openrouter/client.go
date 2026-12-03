@@ -278,6 +278,9 @@ func (r *idleResetReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// errStreamStalled marks a stream cancelled because the provider went quiet.
+var errStreamStalled = errors.New("stream stalled")
+
 func (c *Client) streamChatCompletion(ctx context.Context, model string, messages []domainllm.Message, handler func(chunk string) error) (streamResult, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -347,7 +350,7 @@ func (c *Client) streamChatCompletion(ctx context.Context, model string, message
 		wasStalled := stalled
 		stalledMu.Unlock()
 		if wasStalled {
-			return streamResult{}, fmt.Errorf("openrouter: stream stalled for %s without data: %w", c.streamIdleTimeout, err)
+			return streamResult{}, fmt.Errorf("openrouter: %w for %s without data: %w", errStreamStalled, c.streamIdleTimeout, err)
 		}
 		return streamResult{}, fmt.Errorf("openrouter: reading stream: %w", err)
 	}
@@ -423,7 +426,6 @@ func (c *Client) EmbeddingsBatch(ctx context.Context, req domainllm.EmbeddingBat
 		call.fail(err)
 		return domainllm.EmbeddingBatchResponse{}, err
 	}
-	call.finish(model, decoded.Usage)
 
 	// A 200 response with fewer (or more) entries than requested would
 	// otherwise silently misalign Embeddings[i] against req.Inputs[i] for
@@ -437,6 +439,7 @@ func (c *Client) EmbeddingsBatch(ctx context.Context, req domainllm.EmbeddingBat
 		)
 	}
 
+	call.finish(model, decoded.Usage)
 	embeddings := make([]domainllm.EmbeddingResult, len(decoded.Data))
 	for i, d := range decoded.Data {
 		embeddings[i] = domainllm.EmbeddingResult{Embedding: d.Embedding}

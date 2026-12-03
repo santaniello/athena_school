@@ -47,7 +47,7 @@ func (l *callLog) finish(model string, usage openRouterUsage) {
 // fail records the ERROR end event, marking a timeout apart from other failures.
 func (l *callLog) fail(err error) {
 	l.logger.Error("provider request failed", l.attrs(
-		"duration_ms", l.elapsedMS(), "timeout", errors.Is(err, context.DeadlineExceeded), "error", err,
+		"duration_ms", l.elapsedMS(), "timeout", errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errStreamStalled), "error", err,
 	)...)
 }
 

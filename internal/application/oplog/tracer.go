@@ -99,15 +99,21 @@ func (t *Tracer) logPanic(started time.Time, attrs []any, recovered any) {
 		"panic", fmt.Sprint(recovered), "stack", string(debug.Stack())})...)
 }
 
-// Go runs fn in a new goroutine as an operation: it is traced like Begin, and a panic is recorded
-// as an ERROR with its stack instead of taking the application down without a word in the file.
-func (t *Tracer) Go(operation string, fn func(), attrs ...any) {
+// Go runs fn in a new goroutine as an operation: it is traced like Begin, an error it returns is
+// recorded as an ERROR "failed", and a panic is recorded as an ERROR with its stack instead of
+// taking the application down without a word in the file. Without a tracer fn just runs, so a
+// panic is never hidden.
+func (t *Tracer) Go(operation string, fn func() error, attrs ...any) {
+	if t == nil {
+		go func() { _ = fn() }()
+		return
+	}
 	go func() {
 		var err error
 		// Begin's end function records the panic and keeps it unwinding; this stops it here.
 		defer func() { _ = recover() }()
 		defer t.Begin(operation, attrs...)(&err)
-		fn()
+		err = fn()
 	}()
 }
 
