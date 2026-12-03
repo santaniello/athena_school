@@ -51,9 +51,10 @@ func (w *fileWriter) fail(err error) {
 	}
 	w.fallback = true
 	if w.file != nil {
-		_ = w.file.Close()
+		_ = w.file.Close() // already failing; the original error is what gets reported
 		w.file = nil
 	}
+	// The report is best effort: failing to write to stderr cannot be reported anywhere else.
 	_, _ = fmt.Fprintf(w.stderr, "athena logging: file logging disabled, using stderr: %v\n", err)
 }
 
@@ -63,7 +64,7 @@ func (w *fileWriter) openNext() error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = root.Close() }()
+	defer func() { _ = root.Close() }() // read-only directory handle; nothing to flush
 	for {
 		w.seq++
 		name := w.base + ".log"
@@ -114,6 +115,8 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 		}
 		w.fail(err)
 	}
+	// Last resort: if stderr also fails there is nowhere left to report, and a logging failure
+	// must never stop the application (spec 6.1, decision 10).
 	_, _ = w.stderr.Write(p)
 	return len(p), nil
 }

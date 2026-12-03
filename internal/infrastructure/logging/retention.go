@@ -12,7 +12,7 @@ import (
 
 const nameTimeLayout = "2006-01-02_15-04-05"
 
-var athenaFile = regexp.MustCompile(`^athena-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(_\d{3})?\.log$`)
+var athenaFile = regexp.MustCompile(`^athena-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(_\d{3,})?\.log$`)
 
 type historicalFile struct {
 	name string
@@ -37,6 +37,7 @@ func cleanup(dir, active string, cfg Config, now time.Time, stderr io.Writer) {
 		}
 		info, err := e.Info()
 		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "athena logging: cannot stat %s: %v\n", e.Name(), err)
 			continue
 		}
 		if e.Name() == active {

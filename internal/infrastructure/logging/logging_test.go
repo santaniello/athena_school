@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -38,9 +40,35 @@ func readLines(t *testing.T, path string) []map[string]any {
 	return out
 }
 
+func closeLogger(t *testing.T, c io.Closer) {
+	t.Helper()
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func writeFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func logFiles(t *testing.T, dir string) []string {
 	t.Helper()
-	m, _ := filepath.Glob(filepath.Join(dir, "athena-*.log"))
+	m, err := filepath.Glob(filepath.Join(dir, "athena-*.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	return m
 }
 
@@ -48,7 +76,7 @@ func TestNewCreatesNamedFileWithPermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "logs")
 	root, c := New(dir, DefaultConfig(), fixed(t0))
 	Module(root, "chat").Info("hello", "session_id", "s1")
-	_ = c.Close()
+	closeLogger(t, c)
 
 	di, err := os.Stat(dir)
 	if err != nil || di.Mode().Perm() != 0o700 {
@@ -84,8 +112,10 @@ func TestRootLoggerGetsDefaultModuleWithoutDuplicates(t *testing.T) {
 	root, c := New(dir, DefaultConfig(), fixed(t0))
 	root.Info("a")
 	Module(root, "x").Info("b")
-	_ = c.Close()
-	raw, _ := os.ReadFile(logFiles(t, dir)[0])
+	root.WithGroup("g").Info("c", "k", "v")
+	root.Info("d", "module", "chat")
+	closeLogger(t, c)
+	raw := readFile(t, logFiles(t, dir)[0])
 	ls := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	if strings.Count(ls[0], `"module"`) != 1 || !strings.Contains(ls[0], `"module":"app"`) {
 		t.Errorf("root line: %s", ls[0])
@@ -93,8 +123,12 @@ func TestRootLoggerGetsDefaultModuleWithoutDuplicates(t *testing.T) {
 	if strings.Count(ls[1], `"module"`) != 1 || !strings.Contains(ls[1], `"module":"x"`) {
 		t.Errorf("module line: %s", ls[1])
 	}
-	g := root.WithGroup("g")
-	g.Info("c")
+	if !strings.Contains(ls[2], `"msg":"c","module":"app","g":{"k":"v"}`) {
+		t.Errorf("group line: %s", ls[2])
+	}
+	if strings.Count(ls[3], `"module"`) != 1 || !strings.Contains(ls[3], `"module":"chat"`) {
+		t.Errorf("explicit module line: %s", ls[3])
+	}
 }
 
 func TestSameSecondStartsNeverOverwrite(t *testing.T) {
@@ -102,7 +136,7 @@ func TestSameSecondStartsNeverOverwrite(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		root, c := New(dir, DefaultConfig(), fixed(t0))
 		root.Info(fmt.Sprint("run", i))
-		_ = c.Close()
+		closeLogger(t, c)
 	}
 	files := logFiles(t, dir)
 	if len(files) != 3 {
@@ -120,7 +154,7 @@ func TestLevels(t *testing.T) {
 	root, c := New(dir, DefaultConfig(), fixed(t0))
 	root.Debug("d")
 	root.Info("i")
-	_ = c.Close()
+	closeLogger(t, c)
 	if n := len(readLines(t, logFiles(t, dir)[0])); n != 1 {
 		t.Fatalf("INFO should drop debug, got %d lines", n)
 	}
@@ -133,7 +167,7 @@ func TestLevels(t *testing.T) {
 	root.Info("i")
 	root.Warn("w")
 	root.Error("e")
-	_ = c.Close()
+	closeLogger(t, c)
 	lines := readLines(t, logFiles(t, dir)[0])
 	got := []string{}
 	for _, l := range lines {
@@ -160,10 +194,12 @@ func TestRetentionByAgeAndIgnoresForeignFiles(t *testing.T) {
 	// unparsable date in name falls back to mtime
 	touch("athena-2026-13-45_99-99-99.log", 10)
 	old := t0.AddDate(0, 0, -30)
-	_ = os.Chtimes(filepath.Join(dir, "athena-2026-13-45_99-99-99.log"), old, old)
+	if err := os.Chtimes(filepath.Join(dir, "athena-2026-13-45_99-99-99.log"), old, old); err != nil {
+		t.Fatal(err)
+	}
 
 	_, c := New(dir, DefaultConfig(), fixed(t0))
-	_ = c.Close()
+	closeLogger(t, c)
 
 	exists := func(n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
 	for _, n := range []string{"athena-2026-11-01_00-00-00.log", "athena-2026-11-01_00-00-00_002.log", "athena-2026-13-45_99-99-99.log"} {
@@ -181,9 +217,9 @@ func TestRetentionByAgeAndIgnoresForeignFiles(t *testing.T) {
 func TestRetentionTotalSize(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []string{"athena-2026-12-01_00-00-00.log", "athena-2026-12-02_00-00-00.log", "athena-2026-12-02_12-00-00.log"} {
-		_ = os.WriteFile(filepath.Join(dir, n), bytes.Repeat([]byte("x"), 100), 0o600)
+		writeFile(t, filepath.Join(dir, n), bytes.Repeat([]byte("x"), 100))
 	}
-	_ = os.WriteFile(filepath.Join(dir, "other.txt"), bytes.Repeat([]byte("x"), 1000), 0o600)
+	writeFile(t, filepath.Join(dir, "other.txt"), bytes.Repeat([]byte("x"), 1000))
 	cfg := Config{MaxTotalSize: 250}.withDefaults()
 	cleanup(dir, "", cfg, t0, os.Stderr)
 	if _, err := os.Stat(filepath.Join(dir, "athena-2026-12-01_00-00-00.log")); err == nil {
@@ -200,8 +236,8 @@ func TestRetentionTotalSize(t *testing.T) {
 func TestRetentionActiveNeverDeleted(t *testing.T) {
 	dir := t.TempDir()
 	active := "athena-2026-12-03_10-30-00.log"
-	_ = os.WriteFile(filepath.Join(dir, active), bytes.Repeat([]byte("x"), 500), 0o600)
-	_ = os.WriteFile(filepath.Join(dir, "athena-2026-12-02_00-00-00.log"), []byte("x"), 0o600)
+	writeFile(t, filepath.Join(dir, active), bytes.Repeat([]byte("x"), 500))
+	writeFile(t, filepath.Join(dir, "athena-2026-12-02_00-00-00.log"), []byte("x"))
 	cleanup(dir, active, Config{MaxTotalSize: 100}.withDefaults(), t0, os.Stderr)
 	if _, err := os.Stat(filepath.Join(dir, active)); err != nil {
 		t.Error("active deleted")
@@ -235,7 +271,7 @@ func TestRotationNeverSplitsEvents(t *testing.T) {
 	total++
 	log.Info("after")
 	total++
-	_ = c.Close()
+	closeLogger(t, c)
 
 	files := logFiles(t, dir)
 	if len(files) < 3 {
@@ -245,7 +281,10 @@ func TestRotationNeverSplitsEvents(t *testing.T) {
 	for _, f := range files {
 		lines := readLines(t, f)
 		count += len(lines)
-		st, _ := os.Stat(f)
+		st, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if st.Size() > cfg.MaxFileSize && len(lines) != 1 {
 			t.Errorf("%s exceeds limit with %d events", f, len(lines))
 		}
@@ -265,10 +304,13 @@ func TestRotationRunsRetention(t *testing.T) {
 	for i := 0; i < 60; i++ {
 		root.Info("event", "pad", strings.Repeat("a", 60))
 	}
-	_ = c.Close()
+	closeLogger(t, c)
 	var total int64
 	for _, f := range logFiles(t, dir) {
-		st, _ := os.Stat(f)
+		st, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
 		total += st.Size()
 	}
 	if total > 700+300 {
@@ -293,7 +335,7 @@ func TestConcurrentWritesProduceCompleteLines(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	_ = c.Close()
+	closeLogger(t, c)
 	n := 0
 	for _, f := range logFiles(t, dir) {
 		n += len(readLines(t, f))
@@ -314,8 +356,8 @@ func TestRedaction(t *testing.T) {
 		"error", errors.New("failed: Bearer zzz.yyy and sk-or-v1-ZZZ"),
 		"detail", "header Bearer tok123",
 		"tokens", 42, "count", 3)
-	_ = c.Close()
-	raw, _ := os.ReadFile(logFiles(t, dir)[0])
+	closeLogger(t, c)
+	raw := readFile(t, logFiles(t, dir)[0])
 	s := string(raw)
 	for _, bad := range []string{"sk-or-", "abc.def", "zzz.yyy", "tok123", "my prompt", `"k1"`, `"k2"`, `"p"`} {
 		if strings.Contains(s, bad) {
@@ -329,7 +371,7 @@ func TestRedaction(t *testing.T) {
 
 func TestUnwritableDirFallsBackToStderr(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "file")
-	_ = os.WriteFile(blocker, []byte("x"), 0o600)
+	writeFile(t, blocker, []byte("x"))
 	var buf bytes.Buffer
 	root, c := newLogger(filepath.Join(blocker, "logs"), DefaultConfig(), fixed(t0), &buf)
 	root.Info("one")
@@ -352,10 +394,12 @@ func TestWriteFailureFallsBackAndDoesNotRecreate(t *testing.T) {
 	root, c := newLogger(dir, DefaultConfig(), fixed(t0), &buf)
 	root.Info("before")
 	w := c.(*fileWriter)
-	_ = w.file.Close() // force write errors
+	if err := w.file.Close(); err != nil { // force write errors
+		t.Fatal(err)
+	}
 	root.Info("after")
 	root.Info("again")
-	_ = c.Close()
+	closeLogger(t, c)
 	if strings.Count(buf.String(), "file logging disabled") != 1 {
 		t.Errorf("stderr: %q", buf.String())
 	}
@@ -377,7 +421,7 @@ func TestRotationFailureFallsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	root.Info("second", "pad", strings.Repeat("a", 60))
-	_ = c.Close()
+	closeLogger(t, c)
 	if !strings.Contains(buf.String(), `"msg":"second"`) {
 		t.Errorf("fallback expected: %q", buf.String())
 	}
@@ -406,5 +450,42 @@ func TestDefaultConfig(t *testing.T) {
 	}
 	if (Config{}).withDefaults() != c {
 		t.Error("zero config should resolve to defaults")
+	}
+}
+
+func TestRedactionGroupsAndCompositeValues(t *testing.T) {
+	dir := t.TempDir()
+	root, c := New(dir, DefaultConfig(), fixed(t0))
+	var nilErr *fs.PathError
+	root.Info("x",
+		slog.Group("prompt", slog.String("text", "private text")),
+		slog.Group("meta", slog.String("ok", "visible"), slog.String("api_key", "k9")),
+		"detail", map[string]any{"authorization": "tokval", "list": []string{"Bearer abc123", "fine"}, "n": 5},
+		"payload", struct {
+			Password string `json:"password"`
+			Name     string `json:"name"`
+		}{"pw1", "keepme"},
+		"bad", make(chan int),
+		"error", nilErr)
+	closeLogger(t, c)
+	s := string(readFile(t, logFiles(t, dir)[0]))
+	for _, leak := range []string{"private text", "tokval", "abc123", "pw1", "k9"} {
+		if strings.Contains(s, leak) {
+			t.Errorf("leaked %q: %s", leak, s)
+		}
+	}
+	for _, keep := range []string{"visible", "keepme", `"n":5`, "fine"} {
+		if !strings.Contains(s, keep) {
+			t.Errorf("lost %q: %s", keep, s)
+		}
+	}
+}
+
+func TestRetentionCountsSegmentsAbove999(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "athena-2026-11-01_00-00-00_1000.log"), []byte("x"))
+	cleanup(dir, "", DefaultConfig(), t0, os.Stderr)
+	if len(logFiles(t, dir)) != 0 {
+		t.Error("segment _1000 should be retained by age")
 	}
 }

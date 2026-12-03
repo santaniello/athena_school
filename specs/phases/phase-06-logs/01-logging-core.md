@@ -36,7 +36,7 @@ is 6.3.
    execution (`athena-<start>_002.log`). An event is never split across files. The retention
    cleanup runs on every rotation.
 9. **Retention** (runs once at startup, before the new file is created, and on every rotation):
-   - Only files matching `^athena-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_\d{3})?\.log$` belong to
+   - Only files matching `^athena-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_\d{3,})?\.log$` belong to
      Athena; anything else in the directory is ignored and never deleted.
    - Delete historical files older than `retentionDays`. Age comes from the timestamp in the name,
      falling back to the modification time if the name cannot be parsed.

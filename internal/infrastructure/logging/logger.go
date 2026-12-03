@@ -40,11 +40,20 @@ func (h *moduleHandler) Enabled(ctx context.Context, l slog.Level) bool {
 }
 
 func (h *moduleHandler) Handle(ctx context.Context, r slog.Record) error {
-	if !h.hasModule {
+	if !h.hasModule && !recordHasModule(r) {
 		r = r.Clone()
 		r.AddAttrs(slog.String("module", defaultModule))
 	}
 	return h.inner.Handle(ctx, r)
+}
+
+func recordHasModule(r slog.Record) bool {
+	found := false
+	r.Attrs(func(a slog.Attr) bool {
+		found = a.Key == "module"
+		return !found
+	})
+	return found
 }
 
 func (h *moduleHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
@@ -57,6 +66,12 @@ func (h *moduleHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &moduleHandler{inner: h.inner.WithAttrs(attrs), hasModule: has}
 }
 
+// WithGroup binds the default module at the root before opening the group, otherwise the
+// attribute would be nested as <group>.module.
 func (h *moduleHandler) WithGroup(name string) slog.Handler {
-	return &moduleHandler{inner: h.inner.WithGroup(name), hasModule: h.hasModule}
+	inner := h.inner
+	if !h.hasModule {
+		inner = inner.WithAttrs([]slog.Attr{slog.String("module", defaultModule)})
+	}
+	return &moduleHandler{inner: inner.WithGroup(name), hasModule: true}
 }
