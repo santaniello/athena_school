@@ -24,9 +24,22 @@ func NewStore(path string) *Store {
 }
 
 type configFile struct {
-	OpenRouterKey string     `yaml:"openrouter_key"`
-	Models        modelsFile `yaml:"models,omitempty"`
-	PassScore     int        `yaml:"pass_score,omitempty"`
+	OpenRouterKey string      `yaml:"openrouter_key"`
+	Models        modelsFile  `yaml:"models,omitempty"`
+	PassScore     int         `yaml:"pass_score,omitempty"`
+	Logging       loggingFile `yaml:"logging,omitempty"`
+}
+
+// loggingFile is the optional logging section; every key is optional and a
+// zero one is omitted when writing.
+type loggingFile struct {
+	Level                string `yaml:"level,omitempty"`
+	RetentionDays        int    `yaml:"retention_days,omitempty"`
+	MaxTotalSizeMB       int    `yaml:"max_total_size_mb,omitempty"`
+	MaxFileSizeMB        int    `yaml:"max_file_size_mb,omitempty"`
+	SlowOperationSeconds int    `yaml:"slow_operation_seconds,omitempty"`
+	DBWaitWarnSeconds    int    `yaml:"db_wait_warn_seconds,omitempty"`
+	DBWaitTimeoutSeconds int    `yaml:"db_wait_timeout_seconds,omitempty"`
 }
 
 // modelsFile is the optional models section; every key is optional and an
@@ -58,6 +71,7 @@ func (s *Store) Save(cfg config.Config) error {
 			Embedding:           cfg.Models.Embedding,
 		},
 		PassScore: cfg.PassScore,
+		Logging:   loggingFile(cfg.Logging),
 	})
 	if err != nil {
 		return fmt.Errorf("configfile: encoding config: %w", err)
@@ -94,5 +108,6 @@ func (s *Store) Load() (config.Config, error) {
 			Embedding:           file.Models.Embedding,
 		},
 		PassScore: file.PassScore,
+		Logging:   config.Logging(file.Logging),
 	}, nil
 }

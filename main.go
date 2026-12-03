@@ -4,7 +4,7 @@ package main
 import (
 	"context"
 	"embed"
-	"log"
+	"log/slog"
 	"os/exec"
 	goruntime "runtime"
 	"time"
@@ -53,43 +53,52 @@ import (
 var assets embed.FS
 
 func main() {
-	dbPath, err := athenahome.File("athena.db")
+	logsDir, err := athenahome.File("logs")
 	if err != nil {
-		log.Fatalf("resolving database path: %v", err)
-	}
-	profilePath, err := athenahome.File("profile.json")
-	if err != nil {
-		log.Fatalf("resolving profile path: %v", err)
+		failBeforeLogger("resolving logs directory", err)
 	}
 	configPath, err := athenahome.File("config.yaml")
 	if err != nil {
-		log.Fatalf("resolving config path: %v", err)
+		failBeforeLogger("resolving config path", err)
+	}
+	configStore := configfile.NewStore(configPath)
+	cfg, cfgErr := configStore.Load()
+	effectiveLogging := cfg.Logging.Effective()
+
+	lifecycle := newAppLifecycle(logsDir, effectiveLogging)
+	defer lifecycle.Shutdown()
+	appLog := lifecycle.log
+	appLog.Info("Athena starting", "version", buildVersion())
+	logConfigLoaded(appLog, effectiveLogging, cfgErr)
+
+	dbPath, err := athenahome.File("athena.db")
+	if err != nil {
+		lifecycle.Fatal("resolving database path", err)
+	}
+	profilePath, err := athenahome.File("profile.json")
+	if err != nil {
+		lifecycle.Fatal("resolving profile path", err)
 	}
 	retrievalThresholds, thresholdsErr := domainknowledge.NewRetrievalThresholds(
 		domainknowledge.DefaultMinSimilarity, domainknowledge.DefaultSufficiency,
 	)
 	if thresholdsErr != nil {
-		log.Fatalf("configuring retrieval thresholds: %v", thresholdsErr)
+		lifecycle.Fatal("configuring retrieval thresholds", thresholdsErr)
 	}
 	db, err := sqlite.Open(dbPath)
 	if err != nil {
-		log.Fatalf("opening database: %v", err)
+		lifecycle.Fatal("opening database", err)
 	}
 	defer func() {
 		if err := db.Close(); err != nil {
-			log.Printf("closing database: %v", err)
+			appLog.Error("closing database failed", "error", err)
 		}
 	}()
 
 	profiles := profilefile.NewStore(profilePath)
-	configStore := configfile.NewStore(configPath)
 	keyValidator := openrouter.NewValidator("")
 	onboardingService := onboarding.NewService(profiles, configStore, keyValidator)
 
-	cfg, cfgErr := configStore.Load()
-	if cfgErr != nil {
-		log.Printf("loading config: %v", cfgErr)
-	}
 	usageRepo := sqlite.NewUsageRepository(db)
 	// One resolver feeds the LLM client, the ingest service, the vector index
 	// loader and the summary window; the Settings screen updates it, so a
@@ -98,7 +107,7 @@ func main() {
 	llmClient := openrouter.NewClient("", cfg.OpenRouterKey, usageRepo, openrouter.WithModelResolver(modelResolver))
 	settingsService := settings.NewService(configStore, llmClient, modelResolver)
 	if err := settingsService.ApplyStored(); err != nil {
-		log.Printf("applying stored model settings: %v", err)
+		appLog.Warn("applying stored model settings failed", "error", err)
 	}
 	studySessions := sqlite.NewSessionRepository(db)
 	studyMessages := sqlite.NewMessageRepository(db)
@@ -112,7 +121,7 @@ func main() {
 	knowledgeService := applicationknowledge.NewService(knowledgeItems, llmClient, knowledgeChunks, transactor, vectorStore, indexLoader, retrievalThresholds)
 	queryEnricher := applicationknowledge.NewHydeEnricher(llmClient)
 	catalogService := modelcatalog.NewService(llmClient)
-	contextResolver := newContextResolver(catalogService)
+	contextResolver := newContextResolver(catalogService, appLog)
 	summaryWindow := study.NewSummaryWindow(modelResolver, contextResolver)
 	challengeRepo := sqlite.NewChallengeRepository(db)
 	rubricRepo := sqlite.NewRubricRepository(db)
@@ -285,7 +294,7 @@ func main() {
 			wailsruntime.WindowUnminimise(ctx)
 			wailsruntime.WindowCenter(ctx)
 			if goruntime.GOOS == "linux" {
-				go activateLinuxWindow()
+				go activateLinuxWindow(appLog)
 			}
 		},
 		// Loading begins here, after the frontend is ready to receive the
@@ -293,8 +302,12 @@ func main() {
 		// wails.Run — so the window can render "Loading knowledge index..."
 		// immediately instead of blocking on SQLite decode/normalize first.
 		OnDomReady: func(ctx context.Context) {
+			appLog.Info("Athena ready")
 			go app.StartKnowledgeIndex(ctx)
 			go catalogService.Warm(ctx)
+		},
+		OnShutdown: func(context.Context) {
+			lifecycle.Shutdown()
 		},
 		Bind: []interface{}{
 			app,
@@ -302,6 +315,7 @@ func main() {
 	})
 
 	if err != nil {
+		appLog.Error("wails run failed", "error", err)
 		println("Error:", err.Error())
 	}
 }
@@ -333,9 +347,9 @@ func main() {
 // attempt isn't reliable — retry for a few seconds. No-op (logged) if
 // wmctrl isn't installed, or if the window still isn't found once the retry
 // budget runs out.
-func activateLinuxWindow() {
+func activateLinuxWindow(appLog *slog.Logger) {
 	if _, err := exec.LookPath("wmctrl"); err != nil {
-		log.Printf("wmctrl not installed, cannot bring the window to the foreground: %v", err)
+		appLog.Warn("wmctrl not installed, cannot bring the window to the foreground", "error", err)
 		return
 	}
 
@@ -345,7 +359,7 @@ func activateLinuxWindow() {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	log.Print("could not find the Athena window via wmctrl within the retry budget")
+	appLog.Warn("could not find the Athena window via wmctrl within the retry budget")
 }
 
 // systemClock is the exercise service's Clock: the real UTC time.
