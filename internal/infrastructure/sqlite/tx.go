@@ -48,8 +48,10 @@ type TransactorOption func(*SQLTransactor)
 // fails with ErrConnectionWaitTimeout. A zero bound turns that check off.
 func WithPoolHealth(logger *slog.Logger, warn, timeout time.Duration) TransactorOption {
 	return func(t *SQLTransactor) {
-		t.logger = logger
-		t.guard = poolGuard{logger: logger, warn: warn, timeout: timeout}
+		if logger != nil {
+			t.logger = logger
+		}
+		t.guard = poolGuard{logger: t.logger, warn: warn, timeout: timeout}
 	}
 }
 
@@ -71,7 +73,8 @@ func NewSQLTransactor(db *sql.DB, options ...TransactorOption) *SQLTransactor {
 // the pool at one connection, so a transaction left open by an unwound
 // panic would otherwise wedge every later call behind busy_timeout.
 func (t *SQLTransactor) WithinTx(ctx context.Context, fn func(ctx context.Context) error) (err error) {
-	defer t.traceTransaction(callerName())(&err)
+	rejected := false
+	defer t.traceTransaction(callerName())(&err, &rejected)
 	tx, err := t.db.BeginTx(ctx, nil)
 	if err != nil {
 		t.logger.Error("beginning transaction failed", append([]any{"error", err}, PoolStats(t.db)...)...)
@@ -84,15 +87,19 @@ func (t *SQLTransactor) WithinTx(ctx context.Context, fn func(ctx context.Contex
 		}
 	}()
 
-	fnCtx, stopGuard := t.guard.watch(ctx, t.db)
-	fnErr := fn(context.WithValue(fnCtx, txKey{}, tx))
+	fnCtx, label, stopGuard := t.guard.watch(ctx, t.db)
+	defer func() { _ = stopGuard() }()
+	var fnErr error
+	runGuarded(context.WithValue(fnCtx, txKey{}, tx), label, func(ctx context.Context) { fnErr = fn(ctx) })
 	if timeout := stopGuard(); timeout != nil && fnErr != nil {
-		fnErr = fmt.Errorf("sqlite: %w: %v", timeout, fnErr)
+		fnErr = fmt.Errorf("sqlite: %w: %w", timeout, fnErr)
 		t.logger.Error("timed out waiting for a database connection inside a transaction",
 			append([]any{"error", fnErr}, PoolStats(t.db)...)...)
 	}
 	if fnErr != nil {
+		rejected = !errors.Is(fnErr, ErrConnectionWaitTimeout)
 		if rbErr := tx.Rollback(); rbErr != nil {
+			rejected = false
 			t.logger.Error("rolling back transaction failed", "error", rbErr)
 			return errors.Join(fnErr, fmt.Errorf("sqlite: rolling back transaction: %w", rbErr))
 		}

@@ -8,13 +8,23 @@ import (
 )
 
 func TestSafeGivenNilLoggerWhenLoggingThenDoesNotPanic(t *testing.T) {
-	logger := Safe(nil)
+	// Given no logger
+	var missing *slog.Logger
 
-	assert.NotPanics(t, func() { logger.Error("event", "error", "x") })
+	// When it is made safe and an event is logged through it
+	logEvent := func() { Safe(missing).Error("event", "error", "x") }
+
+	// Then logging does not panic
+	assert.NotPanics(t, logEvent)
 }
 
 func TestSafeGivenLoggerWhenCalledThenReturnsSameLogger(t *testing.T) {
+	// Given a logger
 	logger := slog.New(slog.DiscardHandler)
 
-	assert.Same(t, logger, Safe(logger))
+	// When it is made safe
+	safe := Safe(logger)
+
+	// Then the same logger comes back
+	assert.Same(t, logger, safe)
 }

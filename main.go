@@ -106,8 +106,12 @@ func main() {
 		time.Duration(effectiveLogging.SlowOperationSeconds)*time.Second,
 		func() []any { return sqlite.PoolStats(db) },
 	)
-	tracerOf := func(module string) *oplog.Tracer { return watchdog.Tracer(lifecycle.module(module)) }
-	archLabTracer, quizTracer, mindMapTracer := tracerOf("arch-lab"), tracerOf("quiz"), tracerOf("mind-map")
+	tracerOf := func(module string, options ...oplog.TracerOption) *oplog.Tracer {
+		return watchdog.Tracer(lifecycle.module(module), options...)
+	}
+	archLabTracer := tracerOf("arch-lab", oplog.ExpectErrors(desktop.ExpectedExerciseError))
+	quizTracer := tracerOf("quiz", oplog.ExpectErrors(desktop.ExpectedQuizError))
+	mindMapTracer := tracerOf("mind-map", oplog.ExpectErrors(desktop.ExpectedMindMapError))
 	appTracer := tracerOf("application")
 
 	profiles := profilefile.NewStore(profilePath)
@@ -216,7 +220,7 @@ func main() {
 		)),
 		study.WithExerciseFeedback(exercisesource.NewFeedbackReader(feedbackService)),
 	)
-	studyService.SetTracer(tracerOf("study-session"))
+	studyService.SetTracer(tracerOf("study-session", oplog.ExpectErrors(desktop.ExpectedStudyError)))
 	folderService := folder.NewService(folders, studySessions, knowledgeService)
 
 	ingestedFiles := sqlite.NewIngestedFileRepository(db)

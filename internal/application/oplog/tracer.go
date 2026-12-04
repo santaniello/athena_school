@@ -9,7 +9,6 @@ import (
 	"runtime/debug"
 	"runtime/pprof"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -32,9 +31,23 @@ func NewWatchdog(slowAfter time.Duration, stats func() []any) *Watchdog {
 	return &Watchdog{slowAfter: slowAfter, stats: stats}
 }
 
+// TracerOption customizes a Tracer.
+type TracerOption func(*Tracer)
+
+// ExpectErrors makes the tracer record an operation that ends with an error expected reports as an
+// INFO "rejected" instead of an ERROR "failed": a validation or state error is an answer to the
+// user, not a failure of the application. A nil expected treats every error as a failure.
+func ExpectErrors(expected func(error) bool) TracerOption {
+	return func(t *Tracer) { t.expected = expected }
+}
+
 // Tracer returns a tracer that records the operations of one module in logger.
-func (w *Watchdog) Tracer(logger *slog.Logger) *Tracer {
-	return &Tracer{logger: Safe(logger), watchdog: w}
+func (w *Watchdog) Tracer(logger *slog.Logger, options ...TracerOption) *Tracer {
+	tracer := &Tracer{logger: Safe(logger), watchdog: w}
+	for _, option := range options {
+		option(tracer)
+	}
+	return tracer
 }
 
 // Tracer records the start and the end of operations, reports the ones that run too long and
@@ -43,6 +56,7 @@ func (w *Watchdog) Tracer(logger *slog.Logger) *Tracer {
 type Tracer struct {
 	logger   *slog.Logger
 	watchdog *Watchdog
+	expected func(error) bool
 }
 
 // Traced is embedded by services that trace their operations. The zero value traces nothing.
@@ -59,8 +73,8 @@ func (t *Traced) Tracer() *Tracer { return t.tracer }
 //
 //	defer s.Tracer().Begin("send_message", "session_id", id)(&err)
 //
-// The end is an INFO "finished", an INFO "cancelled" for a cancelled context or an ERROR
-// "failed", always with duration_ms. An operation that never ends leaves only its start event in
+// The end is an INFO "finished", an INFO "cancelled" for a cancelled context, an INFO "rejected"
+// for an expected error (see ExpectErrors) or an ERROR "failed", always with duration_ms. An operation that never ends leaves only its start event in
 // the log, which is how a hang shows up. A panic is recorded as an ERROR with its stack and then
 // continues unwinding.
 func (t *Tracer) Begin(operation string, attrs ...any) func(err *error) {
@@ -88,6 +102,8 @@ func (t *Tracer) logEnd(started time.Time, attrs []any, err *error) {
 		t.logger.Info("operation finished", attrs...)
 	case errors.Is(*err, context.Canceled):
 		t.logger.Info("operation cancelled", attrs...)
+	case t.expected != nil && t.expected(*err):
+		t.logger.Info("operation rejected", slices.Concat(attrs, []any{"error", *err})...)
 	default:
 		t.logger.Error("operation failed", slices.Concat(attrs, []any{"error", *err})...)
 	}
@@ -118,19 +134,16 @@ func (t *Tracer) Go(operation string, fn func() error, attrs ...any) {
 }
 
 // watchSlow reports the operation once if it is still running after the slow threshold, and the
-// goroutine dump the first time it happens in the run. The returned function stops the report;
-// after it returns the report never fires.
+// goroutine dump the first time it happens in the run. The returned function stops the report:
+// after it returns no report starts, and it never waits for one being written.
 func (t *Tracer) watchSlow(started time.Time, attrs []any) func() {
 	watchdog := t.watchdog
 	if watchdog == nil || watchdog.slowAfter <= 0 {
 		return func() {}
 	}
-	var mu sync.Mutex
-	ended := false
+	var settled atomic.Bool
 	timer := time.AfterFunc(watchdog.slowAfter, func() {
-		mu.Lock()
-		defer mu.Unlock()
-		if ended {
+		if !settled.CompareAndSwap(false, true) {
 			return
 		}
 		slow := slices.Concat(attrs, []any{"elapsed_ms", time.Since(started).Milliseconds()})
@@ -143,9 +156,7 @@ func (t *Tracer) watchSlow(started time.Time, attrs []any) func() {
 		}
 	})
 	return func() {
-		mu.Lock()
-		ended = true
-		mu.Unlock()
+		settled.Store(true)
 		timer.Stop()
 	}
 }

@@ -79,6 +79,69 @@ func TestBegin_whenTheOperationFails_recordsAnErrorWithTheCause(t *testing.T) {
 	assert.NotContains(t, out, "operation finished")
 }
 
+func TestBegin_whenTheErrorIsExpected_recordsAnInfoRejection(t *testing.T) {
+	// Given a tracer that expects a validation error
+	logger, logged := capture()
+	invalid := errors.New("invalid input")
+	tracer := NewWatchdog(0, nil).Tracer(logger, ExpectErrors(func(err error) bool { return errors.Is(err, invalid) }))
+
+	// When an operation ends with that error
+	err := run(tracer, func() error { return invalid })
+
+	// Then the end is an INFO rejection with the cause, never an ERROR
+	require.ErrorIs(t, err, invalid)
+	out := logged.String()
+	assert.Contains(t, out, "operation rejected")
+	assert.Contains(t, out, "error=\"invalid input\"")
+	assert.NotContains(t, out, "level=ERROR")
+}
+
+func TestBegin_whenTheErrorIsNotExpected_stillRecordsAFailure(t *testing.T) {
+	// Given a tracer that expects only a validation error
+	logger, logged := capture()
+	invalid := errors.New("invalid input")
+	tracer := NewWatchdog(0, nil).Tracer(logger, ExpectErrors(func(err error) bool { return errors.Is(err, invalid) }))
+
+	// When an operation ends with another error
+	err := run(tracer, func() error { return errors.New("provider down") })
+
+	// Then the end is an ERROR failure
+	require.Error(t, err)
+	assert.Contains(t, logged.String(), "level=ERROR")
+	assert.Contains(t, logged.String(), "operation failed")
+}
+
+func TestBegin_whenTheSlowReportIsBeingWritten_endingDoesNotWaitForIt(t *testing.T) {
+	// Given a tracer whose slow report blocks while gathering its stats
+	logger, _ := capture()
+	gathering := make(chan struct{})
+	release := make(chan struct{})
+	watchdog := NewWatchdog(time.Millisecond, func() []any {
+		close(gathering)
+		<-release
+		return nil
+	})
+	tracer := watchdog.Tracer(logger)
+	defer close(release)
+
+	// When the operation ends while its slow report is being written
+	ended := make(chan struct{})
+	go func() {
+		_ = run(tracer, func() error {
+			<-gathering
+			return nil
+		})
+		close(ended)
+	}()
+
+	// Then the end returns without waiting for the report
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("ending the operation waited for the slow report")
+	}
+}
+
 func TestBegin_whenTheContextIsCancelled_recordsAnInfoNotAnError(t *testing.T) {
 	// Given a tracer
 	logger, logged := capture()
@@ -148,6 +211,18 @@ func TestBegin_whenTheOperationIsFast_writesNoWarning(t *testing.T) {
 	assert.NotContains(t, logged.String(), "level=WARN")
 }
 
+func TestBegin_whenTheThresholdIsZero_neverReportsASlowOperation(t *testing.T) {
+	// Given a watchdog whose slow-operation report is off
+	logger, logged := capture()
+	tracer := NewWatchdog(0, nil).Tracer(logger)
+
+	// When an operation takes a while
+	_ = run(tracer, func() error { time.Sleep(30 * time.Millisecond); return nil })
+
+	// Then nothing slow is recorded
+	assert.NotContains(t, logged.String(), "level=WARN")
+}
+
 func TestBegin_whenSeveralOperationsAreSlow_theGoroutineDumpIsWrittenOnce(t *testing.T) {
 	// Given two tracers of one watchdog
 	logger, logged := capture()
@@ -162,7 +237,7 @@ func TestBegin_whenSeveralOperationsAreSlow_theGoroutineDumpIsWrittenOnce(t *tes
 	out := logged.String()
 	assert.Equal(t, 2, strings.Count(out, "operation still running"))
 	assert.Equal(t, 1, strings.Count(out, "goroutine dump of the first slow operation"))
-	assert.Contains(t, out, "goroutine")
+	assert.Contains(t, out, "[running]")
 	assert.LessOrEqual(t, len(out), 3*maxDumpBytes)
 }
 

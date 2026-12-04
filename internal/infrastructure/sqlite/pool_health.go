@@ -1,10 +1,16 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"log/slog"
+	"runtime/pprof"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,25 +54,38 @@ func (g poolGuard) pollInterval() time.Duration {
 	return min(max(bound/pollsPerBound, minPollInterval), maxPollInterval)
 }
 
-// watch returns the context to hand to the transaction function and a stop function to call
-// when it returns. While the function runs, a call that queues for a connection is a call that
-// cannot be served until the transaction ends: after the warn bound it is logged, and after the
-// timeout bound the function's context is cancelled with ErrConnectionWaitTimeout as its cause,
-// which aborts that call. Only that context is cancelled — never a statement or a model call, and
-// the transaction itself is rolled back by its caller, not by the cancellation.
-func (g poolGuard) watch(ctx context.Context, db *sql.DB) (context.Context, func() error) {
+// txLabel is the goroutine profile label that marks the goroutines running a transaction
+// function, so the guard can tell a call that waits inside the transaction from one that waits
+// outside it.
+const txLabel = "athena_tx"
+
+// txSequence numbers the guarded transactions of the process.
+var txSequence atomic.Uint64
+
+// watch returns the context to hand to the transaction function, the profile label value that
+// identifies the function's goroutines and a stop function to call when it returns; calling stop
+// again returns the same result, so it can also be deferred against a panicking function. While the
+// function runs, a call that queues for a connection is a call that cannot be served until the
+// transaction ends: after the warn bound it is logged. After the timeout bound the guard looks for
+// the waiter among the function's own goroutines (those labelled with the returned value, see
+// runGuarded): only then is it waiting for the connection the transaction itself holds, a wait
+// that never ends, and the function's context is cancelled with ErrConnectionWaitTimeout as its
+// cause. A waiter outside the transaction is only logged, because it is served as soon as the
+// transaction ends.
+func (g poolGuard) watch(ctx context.Context, db *sql.DB) (context.Context, string, func() error) {
 	if !g.enabled() {
-		return ctx, func() error { return nil }
+		return ctx, "", func() error { return nil }
 	}
+	label := strconv.FormatUint(txSequence.Add(1), 10)
 	child, cancel := context.WithCancelCause(ctx)
 	done := make(chan struct{})
 	finished := make(chan struct{})
 	baseline := db.Stats().WaitCount
 	go func() {
 		defer close(finished)
-		g.poll(child, cancel, db, baseline, done)
+		g.poll(child, cancel, db, baseline, label, done)
 	}()
-	return child, func() error {
+	stop := sync.OnceValue(func() error {
 		close(done)
 		<-finished
 		cause := context.Cause(child)
@@ -75,10 +94,21 @@ func (g poolGuard) watch(ctx context.Context, db *sql.DB) (context.Context, func
 			return cause
 		}
 		return nil
-	}
+	})
+	return child, label, stop
 }
 
-func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db *sql.DB, baseline int64, done <-chan struct{}) {
+// runGuarded runs fn with the goroutine label of the transaction, which the goroutines fn starts
+// inherit. An empty label (the guard is off) runs fn as is.
+func runGuarded(ctx context.Context, label string, fn func(context.Context)) {
+	if label == "" {
+		fn(ctx)
+		return
+	}
+	pprof.Do(ctx, pprof.Labels(txLabel, label), fn)
+}
+
+func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db *sql.DB, baseline int64, label string, done <-chan struct{}) {
 	ticker := time.NewTicker(g.pollInterval())
 	defer ticker.Stop()
 	var waitingSince time.Time
@@ -109,10 +139,39 @@ func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db 
 				warned = true
 				g.logger.Warn("waiting for a database connection", append([]any{"wait_ms", waited.Milliseconds()}, PoolStats(db)...)...)
 			}
-			if g.timeout > 0 && waited >= g.timeout {
+			if g.timeout <= 0 || waited < g.timeout {
+				continue
+			}
+			if waitsForConnection(label) {
 				cancel(ErrConnectionWaitTimeout)
 				return
 			}
+			// The waiter is outside the transaction: it is served when the transaction ends. Look
+			// again after another full bound, in case the transaction starts waiting itself.
+			g.logger.Warn("a call outside the transaction is waiting for its connection",
+				append([]any{"wait_ms", waited.Milliseconds()}, PoolStats(db)...)...)
+			waitingSince = now
 		}
 	}
+}
+
+// waitsForConnection reports whether a goroutine labelled with the transaction's label is
+// blocked waiting for a pooled connection, read from the goroutine profile, whose debug=1 form
+// groups the goroutines by stack and labels in blank-line separated records.
+func waitsForConnection(label string) bool {
+	profile := pprof.Lookup("goroutine")
+	if profile == nil {
+		return false
+	}
+	var buffer bytes.Buffer
+	if err := profile.WriteTo(&buffer, 1); err != nil {
+		return false
+	}
+	labelled := strconv.Quote(txLabel) + ":" + strconv.Quote(label)
+	for record := range strings.SplitSeq(buffer.String(), "\n\n") {
+		if strings.Contains(record, labelled) && strings.Contains(record, "database/sql.(*DB).conn+") {
+			return true
+		}
+	}
+	return false
 }

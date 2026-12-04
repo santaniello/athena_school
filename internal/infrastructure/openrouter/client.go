@@ -60,7 +60,11 @@ func WithModelResolver(resolver domainllm.ModelResolver) Option {
 
 // WithLogger makes the client record its requests in the module-scoped logger.
 func WithLogger(logger *slog.Logger) Option {
-	return func(c *Client) { c.logger = logger }
+	return func(c *Client) {
+		if logger != nil {
+			c.logger = logger
+		}
+	}
 }
 
 // NewClient creates a Client against baseURL, authenticating with apiKey

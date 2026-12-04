@@ -168,3 +168,29 @@ func TestClient_ChatStream_whenTheStreamStalls_marksATimeout(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, logged.String(), "timeout=true")
 }
+
+func TestClient_Chat_whenTheLoggerIsNil_doesNotPanic(t *testing.T) {
+	// Given a fake OpenRouter and a client given a nil logger
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": "ok"}}},
+			"usage":   map[string]any{"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.0},
+		})
+	}))
+	defer server.Close()
+	recorder := mocks.NewMockUsageRecorder(t)
+	recorder.EXPECT().Record(context.Background(), usageEntryMatcher("sess-1", "anthropic/claude-sonnet-4.5", 1, 1, 0.0)).Return(nil).Once()
+	client := NewClient(server.URL, "key", recorder, WithLogger(nil))
+
+	// When sending a request
+	send := func() {
+		_, err := client.Chat(context.Background(), domainllm.ChatRequest{
+			SessionID: "sess-1", Task: domainllm.TaskStudy,
+			Messages: []domainllm.Message{{Role: "user", Content: "hi"}},
+		})
+		require.NoError(t, err)
+	}
+
+	// Then the client keeps its discarding logger instead of panicking
+	assert.NotPanics(t, send)
+}

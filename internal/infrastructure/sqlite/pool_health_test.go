@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -78,6 +79,38 @@ func TestWithinTx_whenNothingWaitsForTheConnection_logsNothingAndKeepsTheResult(
 	assert.Contains(t, logged.String(), "transaction finished")
 }
 
+func TestWithinTx_whenACallOutsideTheTransactionWaits_keepsTheTransaction(t *testing.T) {
+	// Given a transactor that gives up after 100ms and a transaction that holds the connection
+	// for longer than that while using it
+	db := newTestDB(t)
+	logger, logged := capturedLogger()
+	transactor := NewSQLTransactor(db, WithPoolHealth(logger, 20*time.Millisecond, 100*time.Millisecond))
+	holding := make(chan struct{})
+	outsideRead := make(chan error, 1)
+	go func() {
+		<-holding
+		var one int
+		outsideRead <- db.QueryRowContext(context.Background(), `SELECT 1`).Scan(&one)
+	}()
+
+	// When another goroutine, outside the transaction, waits for the connection meanwhile
+	err := transactor.WithinTx(context.Background(), func(ctx context.Context) error {
+		close(holding)
+		time.Sleep(300 * time.Millisecond)
+		_, execErr := execer(ctx, db).ExecContext(ctx, `CREATE TABLE IF NOT EXISTS guard_probe (id INTEGER)`)
+		return execErr
+	})
+
+	// Then the transaction commits, the outside read is served after it and the wait is only
+	// logged as a warning
+	require.NoError(t, err)
+	require.NoError(t, <-outsideRead)
+	out := logged.String()
+	assert.Contains(t, out, "a call outside the transaction is waiting for its connection")
+	assert.Contains(t, out, "transaction finished")
+	assert.NotContains(t, out, "level=ERROR")
+}
+
 func TestPoolStats_reportsTheConnectionsInUse(t *testing.T) {
 	// Given a pool with its only connection held by a transaction
 	db := newTestDB(t)
@@ -141,4 +174,39 @@ func TestWithinTx_whenTheFunctionPanics_logsAPanicNotASuccess(t *testing.T) {
 	// Then the file says the transaction panicked and never that it finished
 	assert.Contains(t, logged.String(), "transaction panicked")
 	assert.NotContains(t, logged.String(), "transaction finished")
+}
+
+func TestWithinTx_whenTheFunctionReturnsAnError_logsARollbackNotAFailure(t *testing.T) {
+	// Given a transactor with a logger
+	db := newTestDB(t)
+	logger, logged := capturedLogger()
+	transactor := NewSQLTransactor(db, WithPoolHealth(logger, 0, 0))
+	rejection := errors.New("validation failed")
+
+	// When the function returns its own error
+	err := transactor.WithinTx(context.Background(), func(context.Context) error { return rejection })
+
+	// Then the error comes back unchanged and the storage module logs an INFO rollback, leaving the
+	// level of the error to the caller
+	require.ErrorIs(t, err, rejection)
+	out := logged.String()
+	assert.Contains(t, out, "transaction rolled back")
+	assert.NotContains(t, out, "level=ERROR")
+}
+
+func TestNilLoggers_whenOpeningAndRunningATransaction_doNotPanic(t *testing.T) {
+	// Given the options given nil loggers
+	path := filepath.Join(t.TempDir(), "athena.db")
+
+	// When opening the database and running a transaction through them
+	openAndRun := func() {
+		db, err := Open(path, WithOpenLogger(nil))
+		require.NoError(t, err)
+		defer func() { _ = db.Close() }()
+		transactor := NewSQLTransactor(db, WithPoolHealth(nil, time.Second, time.Second))
+		require.NoError(t, transactor.WithinTx(context.Background(), func(context.Context) error { return nil }))
+	}
+
+	// Then the defaults that discard the events are kept
+	assert.NotPanics(t, openAndRun)
 }

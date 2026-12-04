@@ -52,7 +52,11 @@ type OpenOption func(*openConfig)
 
 // WithOpenLogger records the initialization of the database, migrations included, in logger.
 func WithOpenLogger(logger *slog.Logger) OpenOption {
-	return func(c *openConfig) { c.logger = logger }
+	return func(c *openConfig) {
+		if logger != nil {
+			c.logger = logger
+		}
+	}
 }
 
 func open(path string) (*sql.DB, error) {

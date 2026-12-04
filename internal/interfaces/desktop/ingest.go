@@ -82,7 +82,7 @@ func (a *App) toIngestSummaryResult(s ingest.Summary) IngestSummaryResult {
 	indexWarnings := make([]IngestFailureResult, len(s.IndexWarnings))
 	for i, w := range s.IndexWarnings {
 		indexWarnings[i] = IngestFailureResult{Path: w.Path, Reason: w.Reason}
-		a.events().Warn("reconciling imported file with the index failed", "operation", "import_note", "reason", w.Reason)
+		a.events().Warn("reconciling imported file with the index failed", "operation", "import_note", "path", w.Path, "reason", w.Reason)
 	}
 	return IngestSummaryResult{
 		FilesScanned:  s.FilesScanned,
@@ -132,7 +132,7 @@ func (a *App) ImportFile(sessionID, selectedPath string) error {
 	}
 	defer func() {
 		if closeErr := root.Close(); closeErr != nil {
-			a.events().Warn("closing note import root failed", "operation", "import_note", "error", closeErr)
+			a.events().Warn("closing note import root failed", "operation", "import_note", "dir", dir, "error", closeErr)
 		}
 	}()
 
@@ -262,7 +262,7 @@ func (a *App) PreviewImport(sessionID, selectedPath string) (ImportPreviewResult
 	}
 	defer func() {
 		if closeErr := root.Close(); closeErr != nil {
-			a.events().Warn("closing note preview root failed", "operation", "preview_note", "error", closeErr)
+			a.events().Warn("closing note preview root failed", "operation", "preview_note", "dir", dir, "error", closeErr)
 		}
 	}()
 
@@ -299,7 +299,7 @@ func (a *App) ConfirmImport(sessionID, selectedPath, approvedContent string) err
 	}
 	defer func() {
 		if closeErr := root.Close(); closeErr != nil {
-			a.events().Warn("closing note confirm root failed", "operation", "confirm_note", "error", closeErr)
+			a.events().Warn("closing note confirm root failed", "operation", "confirm_note", "dir", dir, "error", closeErr)
 		}
 	}()
 
