@@ -91,8 +91,13 @@ func (t *SQLTransactor) WithinTx(ctx context.Context, fn func(ctx context.Contex
 	defer func() { _ = stopGuard() }()
 	var fnErr error
 	runGuarded(context.WithValue(fnCtx, txKey{}, tx), label, func(ctx context.Context) { fnErr = fn(ctx) })
-	if timeout := stopGuard(); timeout != nil && fnErr != nil {
-		fnErr = fmt.Errorf("sqlite: %w: %w", timeout, fnErr)
+	if timeout := stopGuard(); timeout != nil {
+		// A function that swallowed the cancellation still must not commit what it wrote.
+		if fnErr != nil {
+			fnErr = fmt.Errorf("sqlite: %w: %w", timeout, fnErr)
+		} else {
+			fnErr = fmt.Errorf("sqlite: %w", timeout)
+		}
 		t.logger.Error("timed out waiting for a database connection inside a transaction",
 			append([]any{"error", fnErr}, PoolStats(t.db)...)...)
 	}

@@ -316,6 +316,31 @@ func TestGo_whenTheFunctionReturnsAnError_recordsAFailedOperation(t *testing.T) 
 	assert.NotContains(t, logged.String(), "operation finished")
 }
 
+func TestGo_whenTheTracerIsNilAndTheFunctionFails_logsTheErrorToTheDefaultLogger(t *testing.T) {
+	// Given no tracer and a default logger the test can read
+	var tracer *Tracer
+	logger, logged := capture()
+	previous := slog.Default()
+	slog.SetDefault(logger)
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	done := make(chan struct{})
+
+	// When the goroutine returns an error
+	tracer.Go("resolve_context_length", func() error {
+		defer close(done)
+		return errors.New("provider down")
+	}, "session_id", "s-1")
+
+	// Then the error is an ERROR in the default logger, with the operation and its attributes
+	<-done
+	require.Eventually(t, func() bool { return strings.Contains(logged.String(), "operation failed") }, 2*time.Second, 5*time.Millisecond)
+	out := logged.String()
+	assert.Contains(t, out, "level=ERROR")
+	assert.Contains(t, out, "operation=resolve_context_length")
+	assert.Contains(t, out, "session_id=s-1")
+	assert.Contains(t, out, "error=\"provider down\"")
+}
+
 func TestGo_whenTheTracerIsNil_runsTheFunction(t *testing.T) {
 	// Given no tracer
 	var tracer *Tracer

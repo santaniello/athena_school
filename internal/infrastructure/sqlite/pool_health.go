@@ -108,12 +108,17 @@ func runGuarded(ctx context.Context, label string, fn func(context.Context)) {
 	pprof.Do(ctx, pprof.Labels(txLabel, label), fn)
 }
 
+// poll starts its clock at the first wait counted since the transaction began. The wait count is
+// pool-wide and only grows, so it says that someone waited, not who or whether they still do; the
+// goroutine profile says both (see connectionWaiters). It is read at the warn bound, so the
+// warning names a wait that is still going on, and at every timeout bound: a wait of the
+// transaction's own goroutines cancels it, any other is only logged and the clock starts over.
+// A waiter that ends never resets the baseline, so one that is still blocked is never lost.
 func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db *sql.DB, baseline int64, label string, done <-chan struct{}) {
 	ticker := time.NewTicker(g.pollInterval())
 	defer ticker.Stop()
 	var waitingSince time.Time
 	warned := false
-	lastWaitDuration := db.Stats().WaitDuration
 	for {
 		select {
 		case <-done:
@@ -121,14 +126,7 @@ func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db 
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			stats := db.Stats()
-			if stats.WaitDuration != lastWaitDuration {
-				// A waiter ended (served or cancelled): what is still counted may be gone, so start over.
-				lastWaitDuration = stats.WaitDuration
-				baseline, waitingSince, warned = stats.WaitCount, time.Time{}, false
-				continue
-			}
-			if stats.WaitCount <= baseline {
+			if db.Stats().WaitCount <= baseline {
 				continue
 			}
 			if waitingSince.IsZero() {
@@ -137,41 +135,50 @@ func (g poolGuard) poll(ctx context.Context, cancel context.CancelCauseFunc, db 
 			waited := now.Sub(waitingSince)
 			if g.warn > 0 && !warned && waited >= g.warn {
 				warned = true
-				g.logger.Warn("waiting for a database connection", append([]any{"wait_ms", waited.Milliseconds()}, PoolStats(db)...)...)
+				if _, waiting := connectionWaiters(label); waiting {
+					g.logger.Warn("waiting for a database connection", append([]any{"wait_ms", waited.Milliseconds()}, PoolStats(db)...)...)
+				}
 			}
 			if g.timeout <= 0 || waited < g.timeout {
 				continue
 			}
-			if waitsForConnection(label) {
+			own, waiting := connectionWaiters(label)
+			if own {
 				cancel(ErrConnectionWaitTimeout)
 				return
 			}
-			// The waiter is outside the transaction: it is served when the transaction ends. Look
-			// again after another full bound, in case the transaction starts waiting itself.
-			g.logger.Warn("a call outside the transaction is waiting for its connection",
-				append([]any{"wait_ms", waited.Milliseconds()}, PoolStats(db)...)...)
+			if waiting {
+				// Served as soon as the transaction ends; the transaction itself is fine.
+				g.logger.Warn("a call outside the transaction is waiting for its connection",
+					append([]any{"wait_ms", waited.Milliseconds()}, PoolStats(db)...)...)
+			}
 			waitingSince = now
 		}
 	}
 }
 
-// waitsForConnection reports whether a goroutine labelled with the transaction's label is
-// blocked waiting for a pooled connection, read from the goroutine profile, whose debug=1 form
-// groups the goroutines by stack and labels in blank-line separated records.
-func waitsForConnection(label string) bool {
+// connectionWaiters reads the goroutine profile and reports whether a goroutine labelled with the
+// transaction's label (own) and whether any goroutine at all (waiting) is blocked waiting for a
+// pooled connection. The profile's debug=1 form groups the goroutines by stack and labels in
+// blank-line separated records.
+func connectionWaiters(label string) (own, waiting bool) {
 	profile := pprof.Lookup("goroutine")
 	if profile == nil {
-		return false
+		return false, false
 	}
 	var buffer bytes.Buffer
 	if err := profile.WriteTo(&buffer, 1); err != nil {
-		return false
+		return false, false
 	}
 	labelled := strconv.Quote(txLabel) + ":" + strconv.Quote(label)
 	for record := range strings.SplitSeq(buffer.String(), "\n\n") {
-		if strings.Contains(record, labelled) && strings.Contains(record, "database/sql.(*DB).conn+") {
-			return true
+		if !strings.Contains(record, "database/sql.(*DB).conn+") {
+			continue
+		}
+		waiting = true
+		if strings.Contains(record, labelled) {
+			return true, true
 		}
 	}
-	return false
+	return false, waiting
 }

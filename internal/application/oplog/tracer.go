@@ -117,11 +117,15 @@ func (t *Tracer) logPanic(started time.Time, attrs []any, recovered any) {
 
 // Go runs fn in a new goroutine as an operation: it is traced like Begin, an error it returns is
 // recorded as an ERROR "failed", and a panic is recorded as an ERROR with its stack instead of
-// taking the application down without a word in the file. Without a tracer fn just runs, so a
-// panic is never hidden.
+// taking the application down without a word in the file. Without a tracer fn runs without a
+// recover, so a panic is never hidden, and an error it returns goes to the default slog logger.
 func (t *Tracer) Go(operation string, fn func() error, attrs ...any) {
 	if t == nil {
-		go func() { _ = fn() }()
+		go func() {
+			if err := fn(); err != nil {
+				slog.Default().Error("operation failed", slices.Concat([]any{"operation", operation}, attrs, []any{"error", err})...)
+			}
+		}()
 		return
 	}
 	go func() {

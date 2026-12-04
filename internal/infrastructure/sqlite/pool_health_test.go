@@ -111,6 +111,79 @@ func TestWithinTx_whenACallOutsideTheTransactionWaits_keepsTheTransaction(t *tes
 	assert.NotContains(t, out, "level=ERROR")
 }
 
+func TestWithinTx_whenAnOutsideWaiterGivesUp_stillTimesOutTheTransactionsOwnWait(t *testing.T) {
+	// Given a transactor that gives up after 100ms and a caller outside the transaction whose
+	// read is cancelled while it waits
+	db := newTestDB(t)
+	logger, _ := capturedLogger()
+	transactor := NewSQLTransactor(db, WithPoolHealth(logger, 20*time.Millisecond, 100*time.Millisecond))
+	outsideCtx, cancelOutside := context.WithCancel(context.Background())
+	defer cancelOutside()
+	holding := make(chan struct{})
+	outsideRead := make(chan error, 1)
+	go func() {
+		<-holding
+		rows, queryErr := db.QueryContext(outsideCtx, `SELECT 1`)
+		if queryErr == nil {
+			defer func() { _ = rows.Close() }()
+		}
+		outsideRead <- queryErr
+	}()
+
+	// When the function also reads through the pool and the outside caller gives up meanwhile
+	result := make(chan error, 1)
+	go func() {
+		result <- transactor.WithinTx(context.Background(), func(ctx context.Context) error {
+			close(holding)
+			time.Sleep(20 * time.Millisecond)
+			time.AfterFunc(40*time.Millisecond, cancelOutside)
+			rows, queryErr := db.QueryContext(ctx, `SELECT 1`)
+			if queryErr != nil {
+				return queryErr
+			}
+			defer func() { _ = rows.Close() }()
+			return nil
+		})
+	}()
+
+	// Then the outside read ends cancelled and the transaction's own wait still times out
+	require.ErrorIs(t, <-outsideRead, context.Canceled)
+	select {
+	case err := <-result:
+		require.ErrorIs(t, err, ErrConnectionWaitTimeout)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the transaction's own wait was never timed out")
+	}
+}
+
+func TestWithinTx_whenTheFunctionSwallowsTheTimeout_rollsBackWhatItWrote(t *testing.T) {
+	// Given a table and a transactor that gives up after 100ms
+	db := newTestDB(t)
+	_, err := db.Exec(`CREATE TABLE guard_writes (id INTEGER)`)
+	require.NoError(t, err)
+	logger, _ := capturedLogger()
+	transactor := NewSQLTransactor(db, WithPoolHealth(logger, 20*time.Millisecond, 100*time.Millisecond))
+
+	// When the function writes through the transaction, then waits on the pool, ignores the
+	// cancellation and reports success
+	err = transactor.WithinTx(context.Background(), func(ctx context.Context) error {
+		if _, execErr := execer(ctx, db).ExecContext(ctx, `INSERT INTO guard_writes (id) VALUES (1)`); execErr != nil {
+			return execErr
+		}
+		rows, queryErr := db.QueryContext(ctx, `SELECT 1`)
+		if queryErr == nil {
+			defer func() { _ = rows.Close() }()
+		}
+		return nil
+	})
+
+	// Then the timeout is returned and the write is not committed
+	require.ErrorIs(t, err, ErrConnectionWaitTimeout)
+	var count int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM guard_writes`).Scan(&count))
+	assert.Equal(t, 0, count)
+}
+
 func TestPoolStats_reportsTheConnectionsInUse(t *testing.T) {
 	// Given a pool with its only connection held by a transaction
 	db := newTestDB(t)
