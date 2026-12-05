@@ -98,7 +98,7 @@ func TestValidateMaterial_acceptsAnEmptyOrHTTPURL(t *testing.T) {
 
 func TestValidateMaterial_rejectsUnsafeOrRelativeURLs(t *testing.T) {
 	// Given links with other schemes, no scheme or no host
-	for _, url := range []string{"javascript:alert(1)", "file:///etc/passwd", "example.com", "ftp://x", "https://", "http:///path", "/relative"} {
+	for _, url := range []string{"javascript:alert(1)", "file:///etc/passwd", "example.com", "ftp://x", "https://", "http:///path", "/relative", "https://:443", "http://:80/path"} {
 		material := Material{Kind: KindArticle, Title: "Doc", URL: url}
 
 		// When validated

@@ -213,6 +213,31 @@ func TestStudyPlanRepository_SaveSubtopics_replacesTheWholeChecklist(t *testing.
 	assert.Equal(t, want, got.Subtopics)
 }
 
+func TestStudyPlanRepository_SaveSubtopics_keepsTheOldChecklistWhenAWriteFails(t *testing.T) {
+	// Given a topic with two subtopics
+	repo, _ := newTestStudyPlanRepository(t)
+	ctx := context.Background()
+	seedStudyPlan(t, repo, 2026, "p1")
+	seedStudyTopic(t, repo, "p1", "t1", 1, 1, studyPlanEpoch)
+	old := []studyplan.Subtopic{
+		{ID: "a", TopicID: "t1", Title: "A", Position: 0},
+		{ID: "b", TopicID: "t1", Title: "B", Position: 1},
+	}
+	require.NoError(t, repo.SaveSubtopics(ctx, "t1", old))
+
+	// When a new checklist fails on its second insert, after the old rows were deleted
+	err := repo.SaveSubtopics(ctx, "t1", []studyplan.Subtopic{
+		{ID: "x", TopicID: "t1", Title: "X", Position: 0},
+		{ID: "y", TopicID: "t1", Title: "Y", Position: 0},
+	})
+
+	// Then the save fails and the old checklist is intact
+	require.Error(t, err)
+	got, err := repo.GetTopic(ctx, "t1")
+	require.NoError(t, err)
+	assert.Equal(t, old, got.Subtopics)
+}
+
 func TestStudyPlanRepository_SaveSubtopics_reportsAMissingTopic(t *testing.T) {
 	// Given no topic
 	repo, _ := newTestStudyPlanRepository(t)

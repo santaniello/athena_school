@@ -150,7 +150,7 @@ func ValidateMaterial(m Material) error {
 		return nil
 	}
 	parsed, err := url.Parse(m.URL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
 		return ErrInvalidURL
 	}
 	return nil
