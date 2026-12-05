@@ -53,6 +53,7 @@ export const studyPlanPt: typeof studyPlanEn = {
     topic: 'Assunto',
     overdue: 'Atrasado',
     noTopics: 'Nenhum assunto em {{year}} ainda. Use “+ Novo assunto” para começar.',
+    current: 'Em andamento: {{title}}',
   },
   newTopic: {
     button: '+ Novo assunto',
@@ -90,6 +91,11 @@ export const studyPlanPt: typeof studyPlanEn = {
     newPlaceholder: 'Novo subtema (ex.: Cache — DDIA cap. 5)',
     add: 'Adicionar',
     addLabel: 'Adicionar subtema',
+    inProgress: 'Em andamento',
+    start: 'Começar',
+    startLabel: 'Começar {{title}}',
+    stop: 'Parar',
+    stopLabel: 'Parar {{title}}',
   },
   completion: {
     title: 'Todos os subtemas foram concluídos',

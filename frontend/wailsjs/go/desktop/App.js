@@ -442,12 +442,20 @@ export function StartKnowledgeIndex(arg1) {
   return window['go']['desktop']['App']['StartKnowledgeIndex'](arg1);
 }
 
+export function StartStudyPlanSubtopic(arg1, arg2) {
+  return window['go']['desktop']['App']['StartStudyPlanSubtopic'](arg1, arg2);
+}
+
 export function StartStudySession(arg1, arg2, arg3) {
   return window['go']['desktop']['App']['StartStudySession'](arg1, arg2, arg3);
 }
 
 export function Startup(arg1) {
   return window['go']['desktop']['App']['Startup'](arg1);
+}
+
+export function StopStudyPlanSubtopic(arg1, arg2) {
+  return window['go']['desktop']['App']['StopStudyPlanSubtopic'](arg1, arg2);
 }
 
 export function SubmitAttempt(arg1, arg2, arg3) {

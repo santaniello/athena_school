@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowDown, ArrowUp, Pencil, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Pause, Pencil, Play, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -8,17 +8,27 @@ import {
   deleteStudyPlanSubtopic,
   moveStudyPlanSubtopic,
   renameStudyPlanSubtopic,
+  startStudyPlanSubtopic,
+  stopStudyPlanSubtopic,
   studyPlanErrorMessage,
   toggleStudyPlanSubtopic,
   type StudyPlanTopic,
+  type SubtopicStatus,
 } from '@/lib/study-plan'
 import { ErrorText } from './shared'
 
-// Stryker disable all: pure styling of a done item, checked by eye.
-function labelClass(done: boolean): string {
-  return done
-    ? 'flex-1 text-sm text-muted-foreground line-through'
-    : 'flex-1 text-sm text-foreground'
+// Stryker disable all: pure styling of a done or in-progress item, checked by
+// eye; data-status carries the state the tests assert.
+function labelClass(status: SubtopicStatus): string {
+  if (status === 'DONE') return 'flex-1 text-sm text-muted-foreground line-through'
+  if (status === 'IN_PROGRESS') return 'flex-1 text-sm font-extrabold text-foreground'
+  return 'flex-1 text-sm text-foreground'
+}
+
+function itemClass(status: SubtopicStatus): string {
+  return status === 'IN_PROGRESS'
+    ? 'flex items-center gap-2 rounded-lg border border-primary bg-primary/10 px-2.5 py-1.5'
+    : 'flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5'
 }
 // Stryker restore all
 
@@ -30,8 +40,9 @@ interface SubtopicListProps {
   onSuggestCompletion: () => void
 }
 
-// The topic's checklist, in the user's order: check, move, rename, remove and
-// add at the end. The order and the completion suggestion come from the backend.
+// The topic's checklist, in the user's order: check, start or stop (one in
+// progress per topic), move, rename, remove and add at the end. The order, the
+// single in-progress rule and the completion suggestion come from the backend.
 export function SubtopicList({ topic, onChanged, onSuggestCompletion }: SubtopicListProps) {
   const { t } = useTranslation('studyPlan')
   const [newTitle, setNewTitle] = useState('')
@@ -92,12 +103,14 @@ export function SubtopicList({ topic, onChanged, onSuggestCompletion }: Subtopic
         {topic.subtopics.map((subtopic, index) => (
           <li
             key={subtopic.id}
-            className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5"
+            data-status={subtopic.status}
+            // Stryker disable next-line all: styling only; data-status carries the state.
+            className={itemClass(subtopic.status)}
           >
             <input
               type="checkbox"
               id={`subtopic-${subtopic.id}`}
-              checked={subtopic.done}
+              checked={subtopic.status === 'DONE'}
               onChange={() => void toggle(subtopic.id)}
               className="size-4 shrink-0 accent-primary"
             />
@@ -114,9 +127,38 @@ export function SubtopicList({ topic, onChanged, onSuggestCompletion }: Subtopic
                 </Button>
               </form>
             ) : (
-              <label htmlFor={`subtopic-${subtopic.id}`} className={labelClass(subtopic.done)}>
+              <label htmlFor={`subtopic-${subtopic.id}`} className={labelClass(subtopic.status)}>
                 {subtopic.title}
               </label>
+            )}
+            {subtopic.status === 'IN_PROGRESS' && (
+              <>
+                <span className="shrink-0 rounded-full bg-primary px-2 py-0.5 text-xs font-extrabold text-primary-foreground">
+                  {t('subtopics.inProgress')}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  aria-label={t('subtopics.stopLabel', { title: subtopic.title })}
+                  onClick={() => void run(() => stopStudyPlanSubtopic(topic.id, subtopic.id))}
+                >
+                  <Pause aria-hidden="true" />
+                  {t('subtopics.stop')}
+                </Button>
+              </>
+            )}
+            {subtopic.status === 'PENDING' && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-label={t('subtopics.startLabel', { title: subtopic.title })}
+                onClick={() => void run(() => startStudyPlanSubtopic(topic.id, subtopic.id))}
+              >
+                <Play aria-hidden="true" />
+                {t('subtopics.start')}
+              </Button>
             )}
             <Button
               type="button"

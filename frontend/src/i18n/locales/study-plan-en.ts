@@ -51,6 +51,7 @@ export const studyPlanEn = {
     topic: 'Topic',
     overdue: 'Overdue',
     noTopics: 'No topics in {{year}} yet. Use “+ New topic” to start.',
+    current: 'In progress: {{title}}',
   },
   newTopic: {
     button: '+ New topic',
@@ -87,6 +88,11 @@ export const studyPlanEn = {
     newPlaceholder: 'New subtopic (e.g. Cache — DDIA ch. 5)',
     add: 'Add',
     addLabel: 'Add subtopic',
+    inProgress: 'In progress',
+    start: 'Start',
+    startLabel: 'Start {{title}}',
+    stop: 'Stop',
+    stopLabel: 'Stop {{title}}',
   },
   completion: {
     title: 'All subtopics are done',

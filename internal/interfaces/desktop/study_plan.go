@@ -24,6 +24,8 @@ type studyPlanUseCases interface {
 	DeleteSubtopic(ctx context.Context, topicID, subtopicID string) error
 	MoveSubtopic(ctx context.Context, topicID, subtopicID string, direction domainstudyplan.Direction) error
 	ToggleSubtopic(ctx context.Context, topicID, subtopicID string) (bool, error)
+	StartSubtopic(ctx context.Context, topicID, subtopicID string) error
+	StopSubtopic(ctx context.Context, topicID, subtopicID string) error
 	AddMaterial(ctx context.Context, topicID string, in applicationstudyplan.MaterialInput) (domainstudyplan.Material, error)
 	UpdateMaterial(ctx context.Context, materialID string, in applicationstudyplan.MaterialInput) error
 	DeleteMaterial(ctx context.Context, materialID string) error
@@ -104,11 +106,18 @@ func requireStudyPlanIDs(ids ...string) ([]string, *StudyPlanError) {
 	return trimmed, nil
 }
 
-// StudyPlanSubtopicDTO is one item of a topic's checklist, in order.
+// StudyPlanSubtopicDTO is one item of a topic's checklist, in order. Status is
+// PENDING, IN_PROGRESS or DONE.
 type StudyPlanSubtopicDTO struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+// StudyPlanCurrentSubtopicDTO is the subtopic a topic has in progress.
+type StudyPlanCurrentSubtopicDTO struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Done  bool   `json:"done"`
 }
 
 // StudyPlanMaterialDTO is a material of a topic; URL is "" when it has no link.
@@ -120,7 +129,8 @@ type StudyPlanMaterialDTO struct {
 }
 
 // StudyPlanTopicDTO is a topic of the plan with the values the backend derives
-// on read: Overdue and Done/Total of its checklist.
+// on read: Overdue, Done/Total of its checklist and CurrentSubtopic, the one
+// in progress (nil when none).
 type StudyPlanTopicDTO struct {
 	ID         string                 `json:"id"`
 	Title      string                 `json:"title"`
@@ -132,6 +142,8 @@ type StudyPlanTopicDTO struct {
 	Total      int                    `json:"total"`
 	Subtopics  []StudyPlanSubtopicDTO `json:"subtopics"`
 	Materials  []StudyPlanMaterialDTO `json:"materials"`
+
+	CurrentSubtopic *StudyPlanCurrentSubtopicDTO `json:"currentSubtopic"`
 }
 
 // StudyPlanDTO is the plan of a year. Found is false when the year has no
@@ -192,7 +204,10 @@ func toStudyPlanTopicDTO(view applicationstudyplan.TopicView) StudyPlanTopicDTO 
 		Materials: make([]StudyPlanMaterialDTO, len(topic.Materials)),
 	}
 	for i, subtopic := range topic.Subtopics {
-		result.Subtopics[i] = StudyPlanSubtopicDTO{ID: subtopic.ID, Title: subtopic.Title, Done: subtopic.Done}
+		result.Subtopics[i] = StudyPlanSubtopicDTO{ID: subtopic.ID, Title: subtopic.Title, Status: string(subtopic.Status)}
+	}
+	if view.Current != nil {
+		result.CurrentSubtopic = &StudyPlanCurrentSubtopicDTO{ID: view.Current.ID, Title: view.Current.Title}
 	}
 	for i, material := range topic.Materials {
 		result.Materials[i] = StudyPlanMaterialDTO{ID: material.ID, Kind: string(material.Kind), Title: material.Title, URL: material.URL}
@@ -267,6 +282,21 @@ func (a *App) DeleteStudyPlanSubtopic(topicID, subtopicID string) error {
 func (a *App) MoveStudyPlanSubtopic(topicID, subtopicID, direction string) error {
 	return a.withStudyPlanIDs(func(ids []string) error {
 		return a.studyPlans.MoveSubtopic(a.ctx, ids[0], ids[1], domainstudyplan.Direction(direction))
+	}, topicID, subtopicID)
+}
+
+// StartStudyPlanSubtopic makes a subtopic the topic's one in progress; the
+// previous one goes back to pending.
+func (a *App) StartStudyPlanSubtopic(topicID, subtopicID string) error {
+	return a.withStudyPlanIDs(func(ids []string) error {
+		return a.studyPlans.StartSubtopic(a.ctx, ids[0], ids[1])
+	}, topicID, subtopicID)
+}
+
+// StopStudyPlanSubtopic leaves the topic with no subtopic in progress.
+func (a *App) StopStudyPlanSubtopic(topicID, subtopicID string) error {
+	return a.withStudyPlanIDs(func(ids []string) error {
+		return a.studyPlans.StopSubtopic(a.ctx, ids[0], ids[1])
 	}, topicID, subtopicID)
 }
 

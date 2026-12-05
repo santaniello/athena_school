@@ -10,6 +10,8 @@ import {
   GetStudyPlan,
   MoveStudyPlanSubtopic,
   RenameStudyPlanSubtopic,
+  StartStudyPlanSubtopic,
+  StopStudyPlanSubtopic,
   ToggleStudyPlanSubtopic,
   UpdateStudyPlanMaterial,
   UpdateStudyPlanTopic,
@@ -24,6 +26,8 @@ import i18n, { STUDY_PLAN_NAMESPACE } from '@/i18n'
 export type StudyPlanStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'DONE' | 'DROPPED'
 export type MaterialKind = 'COURSE' | 'BOOK' | 'ARTICLE' | 'VIDEO' | 'OTHER'
 export type MoveDirection = 'UP' | 'DOWN'
+// At most one subtopic of a topic is IN_PROGRESS; the backend enforces it.
+export type SubtopicStatus = 'PENDING' | 'IN_PROGRESS' | 'DONE'
 
 export const STUDY_PLAN_STATUSES: StudyPlanStatus[] = [
   'NOT_STARTED',
@@ -36,7 +40,7 @@ export const MATERIAL_KINDS: MaterialKind[] = ['COURSE', 'BOOK', 'ARTICLE', 'VID
 export interface StudyPlanSubtopic {
   id: string
   title: string
-  done: boolean
+  status: SubtopicStatus
 }
 
 // url is '' when the material has no link.
@@ -47,7 +51,8 @@ export interface StudyPlanMaterial {
   url: string
 }
 
-// A topic with what the backend derives on read: overdue and done/total.
+// A topic with what the backend derives on read: overdue, done/total and the
+// subtopic in progress (null when none).
 export interface StudyPlanTopic {
   id: string
   title: string
@@ -59,6 +64,7 @@ export interface StudyPlanTopic {
   total: number
   subtopics: StudyPlanSubtopic[]
   materials: StudyPlanMaterial[]
+  currentSubtopic: { id: string; title: string } | null
 }
 
 // The plan of a year; found is false when the year has no plan. Topics come in
@@ -99,7 +105,7 @@ export async function getStudyPlan(year: number): Promise<StudyPlan> {
       subtopics: topic.subtopics.map((subtopic) => ({
         id: subtopic.id,
         title: subtopic.title,
-        done: subtopic.done,
+        status: subtopic.status as SubtopicStatus,
       })),
       materials: topic.materials.map((material) => ({
         id: material.id,
@@ -107,6 +113,9 @@ export async function getStudyPlan(year: number): Promise<StudyPlan> {
         title: material.title,
         url: material.url,
       })),
+      currentSubtopic: topic.currentSubtopic
+        ? { id: topic.currentSubtopic.id, title: topic.currentSubtopic.title }
+        : null,
     })),
   }
 }
@@ -154,6 +163,16 @@ export function moveStudyPlanSubtopic(
   direction: MoveDirection,
 ): Promise<void> {
   return MoveStudyPlanSubtopic(topicId, subtopicId, direction)
+}
+
+// Makes the subtopic the topic's one in progress; the previous one goes back to pending.
+export function startStudyPlanSubtopic(topicId: string, subtopicId: string): Promise<void> {
+  return StartStudyPlanSubtopic(topicId, subtopicId)
+}
+
+// Leaves the topic with no subtopic in progress.
+export function stopStudyPlanSubtopic(topicId: string, subtopicId: string): Promise<void> {
+  return StopStudyPlanSubtopic(topicId, subtopicId)
 }
 
 // suggestCompletion is true when the check completed the checklist of a topic

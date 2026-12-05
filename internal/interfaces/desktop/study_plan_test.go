@@ -93,6 +93,16 @@ func (f *fakeStudyPlan) MoveSubtopic(_ context.Context, topicID, subtopicID stri
 	return f.err
 }
 
+func (f *fakeStudyPlan) StartSubtopic(_ context.Context, topicID, subtopicID string) error {
+	f.record("StartSubtopic", topicID, subtopicID)
+	return f.err
+}
+
+func (f *fakeStudyPlan) StopSubtopic(_ context.Context, topicID, subtopicID string) error {
+	f.record("StopSubtopic", topicID, subtopicID)
+	return f.err
+}
+
 func (f *fakeStudyPlan) ToggleSubtopic(_ context.Context, topicID, subtopicID string) (bool, error) {
 	f.record("ToggleSubtopic", topicID, subtopicID)
 	return f.suggest, f.err
@@ -138,10 +148,16 @@ func TestGetStudyPlan_returnsTheYearsPlanWithDerivedValues(t *testing.T) {
 		Topics: []applicationstudyplan.TopicView{{
 			Topic: domainstudyplan.Topic{
 				ID: "t1", Title: "Kubernetes", StartMonth: 2, EndMonth: 4, Status: domainstudyplan.StatusInProgress,
-				Subtopics: []domainstudyplan.Subtopic{{ID: "s1", Title: "Pods", Done: true}, {ID: "s2", Title: "Helm"}},
+				Subtopics: []domainstudyplan.Subtopic{
+					{ID: "s1", Title: "Pods", Status: domainstudyplan.SubtopicDone},
+					{ID: "s2", Title: "Helm", Status: domainstudyplan.SubtopicInProgress},
+				},
 				Materials: []domainstudyplan.Material{{ID: "m1", Kind: domainstudyplan.KindBook, Title: "DDIA", URL: "https://x.dev"}},
 			},
 			Overdue: true, Done: 1, Total: 2,
+			Current: &domainstudyplan.Subtopic{ID: "s2", Title: "Helm", Status: domainstudyplan.SubtopicInProgress},
+		}, {
+			Topic: domainstudyplan.Topic{ID: "t2", Title: "Go", StartMonth: 8, EndMonth: 9, Status: domainstudyplan.StatusNotStarted},
 		}},
 	}}
 	app := newStudyPlanApp(plans)
@@ -157,8 +173,12 @@ func TestGetStudyPlan_returnsTheYearsPlanWithDerivedValues(t *testing.T) {
 		Topics: []StudyPlanTopicDTO{{
 			ID: "t1", Title: "Kubernetes", StartMonth: 2, EndMonth: 4, Status: "IN_PROGRESS",
 			Overdue: true, Done: 1, Total: 2,
-			Subtopics: []StudyPlanSubtopicDTO{{ID: "s1", Title: "Pods", Done: true}, {ID: "s2", Title: "Helm", Done: false}},
-			Materials: []StudyPlanMaterialDTO{{ID: "m1", Kind: "BOOK", Title: "DDIA", URL: "https://x.dev"}},
+			Subtopics:       []StudyPlanSubtopicDTO{{ID: "s1", Title: "Pods", Status: "DONE"}, {ID: "s2", Title: "Helm", Status: "IN_PROGRESS"}},
+			Materials:       []StudyPlanMaterialDTO{{ID: "m1", Kind: "BOOK", Title: "DDIA", URL: "https://x.dev"}},
+			CurrentSubtopic: &StudyPlanCurrentSubtopicDTO{ID: "s2", Title: "Helm"},
+		}, {
+			ID: "t2", Title: "Go", StartMonth: 8, EndMonth: 9, Status: "NOT_STARTED",
+			Subtopics: []StudyPlanSubtopicDTO{}, Materials: []StudyPlanMaterialDTO{},
 		}},
 	}, result)
 }
@@ -242,7 +262,13 @@ func TestStudyPlanSubtopicBindings_reachTheService(t *testing.T) {
 	require.NoError(t, app.DeleteStudyPlanSubtopic("t1", "s3"))
 	assert.Equal(t, []string{"t1", "s3"}, plans.ids)
 
-	assert.Equal(t, []string{"AddSubtopic", "RenameSubtopic", "MoveSubtopic", "DeleteSubtopic"}, plans.calls)
+	require.NoError(t, app.StartStudyPlanSubtopic("t1", "s4"))
+	assert.Equal(t, []string{"t1", "s4"}, plans.ids)
+
+	require.NoError(t, app.StopStudyPlanSubtopic("t1", "s5"))
+	assert.Equal(t, []string{"t1", "s5"}, plans.ids)
+
+	assert.Equal(t, []string{"AddSubtopic", "RenameSubtopic", "MoveSubtopic", "DeleteSubtopic", "StartSubtopic", "StopSubtopic"}, plans.calls)
 }
 
 func TestToggleStudyPlanSubtopic_returnsTheCompletionSuggestion(t *testing.T) {
@@ -294,6 +320,8 @@ func TestStudyPlanBindings_rejectBlankIDsBeforeTheService(t *testing.T) {
 		app.RenameStudyPlanSubtopic("t1", "", "x"),
 		app.DeleteStudyPlanSubtopic("", "s1"),
 		app.MoveStudyPlanSubtopic("t1", "", "UP"),
+		app.StartStudyPlanSubtopic("", "s1"),
+		app.StopStudyPlanSubtopic("t1", " "),
 		toggleErr,
 		app.AddStudyPlanMaterial("", StudyPlanMaterialInput{}),
 		app.UpdateStudyPlanMaterial("", StudyPlanMaterialInput{}),
@@ -342,6 +370,7 @@ func TestStudyPlanBindings_everyBindingCodesItsFailure(t *testing.T) {
 		app.UpdateStudyPlanTopic("t1", StudyPlanTopicInput{}), app.DeleteStudyPlanTopic("t1"),
 		app.AddStudyPlanSubtopic("t1", "x"), app.RenameStudyPlanSubtopic("t1", "s1", "x"),
 		app.DeleteStudyPlanSubtopic("t1", "s1"), app.MoveStudyPlanSubtopic("t1", "s1", "UP"),
+		app.StartStudyPlanSubtopic("t1", "s1"), app.StopStudyPlanSubtopic("t1", "s1"),
 		app.AddStudyPlanMaterial("t1", StudyPlanMaterialInput{}), app.UpdateStudyPlanMaterial("m1", StudyPlanMaterialInput{}),
 		app.DeleteStudyPlanMaterial("m1"),
 	} {
@@ -363,6 +392,7 @@ func TestStudyPlanBindings_withoutTheServiceAreUnavailable(t *testing.T) {
 		app.UpdateStudyPlanTopic("t1", StudyPlanTopicInput{}), app.DeleteStudyPlanTopic("t1"),
 		app.AddStudyPlanSubtopic("t1", "x"), app.RenameStudyPlanSubtopic("t1", "s1", "x"),
 		app.DeleteStudyPlanSubtopic("t1", "s1"), app.MoveStudyPlanSubtopic("t1", "s1", "UP"),
+		app.StartStudyPlanSubtopic("t1", "s1"), app.StopStudyPlanSubtopic("t1", "s1"),
 		app.AddStudyPlanMaterial("t1", StudyPlanMaterialInput{}), app.UpdateStudyPlanMaterial("m1", StudyPlanMaterialInput{}),
 		app.DeleteStudyPlanMaterial("m1"),
 	} {

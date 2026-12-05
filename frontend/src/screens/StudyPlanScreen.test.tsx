@@ -14,6 +14,8 @@ import {
   moveStudyPlanSubtopic,
   openStudyPlanLink,
   renameStudyPlanSubtopic,
+  startStudyPlanSubtopic,
+  stopStudyPlanSubtopic,
   toggleStudyPlanSubtopic,
   updateStudyPlanMaterial,
   updateStudyPlanTopic,
@@ -36,6 +38,8 @@ vi.mock('@/lib/study-plan', async (importOriginal) => ({
   renameStudyPlanSubtopic: vi.fn(),
   deleteStudyPlanSubtopic: vi.fn(),
   moveStudyPlanSubtopic: vi.fn(),
+  startStudyPlanSubtopic: vi.fn(),
+  stopStudyPlanSubtopic: vi.fn(),
   toggleStudyPlanSubtopic: vi.fn(),
   addStudyPlanMaterial: vi.fn(),
   updateStudyPlanMaterial: vi.fn(),
@@ -55,14 +59,26 @@ const KUBERNETES: StudyPlanTopic = {
   done: 2,
   total: 3,
   subtopics: [
-    { id: 's1', title: 'Pods', done: true },
-    { id: 's2', title: 'Services', done: true },
-    { id: 's3', title: 'Helm', done: false },
+    { id: 's1', title: 'Pods', status: 'DONE' },
+    { id: 's2', title: 'Services', status: 'DONE' },
+    { id: 's3', title: 'Helm', status: 'PENDING' },
   ],
   materials: [
     { id: 'm1', kind: 'COURSE', title: 'K8s course', url: 'https://k8s.dev/course' },
     { id: 'm2', kind: 'BOOK', title: 'Kubernetes Up & Running', url: '' },
   ],
+  currentSubtopic: null,
+}
+
+// Kubernetes while "Helm" is the subtopic in progress.
+const KUBERNETES_ON_HELM: StudyPlanTopic = {
+  ...KUBERNETES,
+  subtopics: [
+    { id: 's1', title: 'Pods', status: 'DONE' },
+    { id: 's2', title: 'Services', status: 'PENDING' },
+    { id: 's3', title: 'Helm', status: 'IN_PROGRESS' },
+  ],
+  currentSubtopic: { id: 's3', title: 'Helm' },
 }
 
 const GO: StudyPlanTopic = {
@@ -76,6 +92,7 @@ const GO: StudyPlanTopic = {
   total: 0,
   subtopics: [],
   materials: [],
+  currentSubtopic: null,
 }
 
 function planOf(year: number, topics: StudyPlanTopic[]): StudyPlan {
@@ -169,6 +186,20 @@ describe('StudyPlanScreen', () => {
     expect(goBar).toHaveAttribute('data-status', 'DROPPED')
     expect(goBar).toHaveAttribute('data-overdue', 'false')
     expect(screen.getAllByText('Jan').length).toBeGreaterThan(0)
+  })
+
+  it('writes the subtopic in progress inside the topic bar, whole on hover', async () => {
+    plansWith([KUBERNETES_ON_HELM, GO])
+    await renderScreen()
+
+    const bar = await screen.findByRole('img', {
+      name: 'Kubernetes: Feb – Apr. In progress: Helm',
+    })
+    expect(within(bar).getByTestId('bar-current')).toHaveTextContent('Helm')
+    expect(bar).toHaveAttribute('title', 'Helm')
+    const goBar = screen.getByRole('img', { name: 'Go concurrency: Aug – Oct' })
+    expect(within(goBar).queryByTestId('bar-current')).not.toBeInTheDocument()
+    expect(goBar).not.toHaveAttribute('title')
   })
 
   it('highlights the current month of the current year only', async () => {
@@ -948,6 +979,69 @@ describe('StudyPlanScreen', () => {
       await user.click(detail().getByLabelText('Pods'))
 
       await vi.waitFor(() => expect(detail().queryByRole('alert')).not.toBeInTheDocument())
+    })
+
+    it('marks the subtopic in progress and offers Start only on pending ones', async () => {
+      plansWith([KUBERNETES_ON_HELM])
+      await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const row = (title: string) => detail().getByLabelText(title).closest('li') as HTMLElement
+
+      expect(row('Helm')).toHaveAttribute('data-status', 'IN_PROGRESS')
+      expect(within(row('Helm')).getByText('In progress')).toBeInTheDocument()
+      expect(within(row('Helm')).getByRole('button', { name: 'Stop Helm' })).toHaveTextContent(
+        'Stop',
+      )
+      expect(within(row('Helm')).queryByRole('button', { name: /^Start/ })).not.toBeInTheDocument()
+      expect(detail().getByLabelText('Helm')).not.toBeChecked()
+
+      expect(row('Services')).toHaveAttribute('data-status', 'PENDING')
+      expect(
+        within(row('Services')).getByRole('button', { name: 'Start Services' }),
+      ).toHaveTextContent('Start')
+      expect(within(row('Services')).queryByText('In progress')).not.toBeInTheDocument()
+      expect(
+        within(row('Services')).queryByRole('button', { name: /^Stop/ }),
+      ).not.toBeInTheDocument()
+
+      expect(row('Pods')).toHaveAttribute('data-status', 'DONE')
+      expect(detail().getByLabelText('Pods')).toBeChecked()
+      expect(
+        within(row('Pods')).queryByRole('button', { name: /^(Start|Stop)/ }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('starts a pending subtopic and reads the plan again', async () => {
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.click(detail().getByRole('button', { name: 'Start Helm' }))
+
+      expect(startStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's3')
+      await vi.waitFor(() => expect(getStudyPlan).toHaveBeenCalledTimes(2))
+    })
+
+    it('stops the subtopic in progress and reads the plan again', async () => {
+      plansWith([KUBERNETES_ON_HELM])
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.click(detail().getByRole('button', { name: 'Stop Helm' }))
+
+      expect(stopStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's3')
+      await vi.waitFor(() => expect(getStudyPlan).toHaveBeenCalledTimes(2))
+    })
+
+    it('shows the error of a failed start', async () => {
+      vi.mocked(startStudyPlanSubtopic).mockRejectedValue(
+        '{"code":"subtopic_not_found","message":"x"}',
+      )
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.click(detail().getByRole('button', { name: 'Start Helm' }))
+
+      expect(await detail().findByRole('alert')).toHaveTextContent('The subtopic no longer exists.')
     })
 
     it('shows the error of a failed check and opens no dialog', async () => {

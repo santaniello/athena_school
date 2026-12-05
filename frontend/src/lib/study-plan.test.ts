@@ -11,6 +11,8 @@ import {
   GetStudyPlan,
   MoveStudyPlanSubtopic,
   RenameStudyPlanSubtopic,
+  StartStudyPlanSubtopic,
+  StopStudyPlanSubtopic,
   ToggleStudyPlanSubtopic,
   UpdateStudyPlanMaterial,
   UpdateStudyPlanTopic,
@@ -30,6 +32,8 @@ import {
   moveStudyPlanSubtopic,
   openStudyPlanLink,
   renameStudyPlanSubtopic,
+  startStudyPlanSubtopic,
+  stopStudyPlanSubtopic,
   studyPlanErrorMessage,
   toggleStudyPlanSubtopic,
   updateStudyPlanMaterial,
@@ -47,6 +51,8 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   RenameStudyPlanSubtopic: vi.fn(),
   DeleteStudyPlanSubtopic: vi.fn(),
   MoveStudyPlanSubtopic: vi.fn(),
+  StartStudyPlanSubtopic: vi.fn(),
+  StopStudyPlanSubtopic: vi.fn(),
   ToggleStudyPlanSubtopic: vi.fn(),
   AddStudyPlanMaterial: vi.fn(),
   UpdateStudyPlanMaterial: vi.fn(),
@@ -76,8 +82,25 @@ describe('study plan bindings', () => {
           overdue: true,
           done: 1,
           total: 2,
-          subtopics: [{ id: 's1', title: 'Pods', done: true }],
+          subtopics: [
+            { id: 's1', title: 'Pods', status: 'DONE' },
+            { id: 's2', title: 'Helm', status: 'IN_PROGRESS' },
+          ],
           materials: [{ id: 'm1', kind: 'BOOK', title: 'DDIA', url: '' }],
+          currentSubtopic: { id: 's2', title: 'Helm' },
+        },
+        {
+          id: 't2',
+          title: 'Go',
+          startMonth: 8,
+          endMonth: 9,
+          status: 'NOT_STARTED',
+          overdue: false,
+          done: 0,
+          total: 0,
+          subtopics: [],
+          materials: [],
+          currentSubtopic: null,
         },
       ],
     } as never)
@@ -98,8 +121,25 @@ describe('study plan bindings', () => {
           overdue: true,
           done: 1,
           total: 2,
-          subtopics: [{ id: 's1', title: 'Pods', done: true }],
+          subtopics: [
+            { id: 's1', title: 'Pods', status: 'DONE' },
+            { id: 's2', title: 'Helm', status: 'IN_PROGRESS' },
+          ],
           materials: [{ id: 'm1', kind: 'BOOK', title: 'DDIA', url: '' }],
+          currentSubtopic: { id: 's2', title: 'Helm' },
+        },
+        {
+          id: 't2',
+          title: 'Go',
+          startMonth: 8,
+          endMonth: 9,
+          status: 'NOT_STARTED',
+          overdue: false,
+          done: 0,
+          total: 0,
+          subtopics: [],
+          materials: [],
+          currentSubtopic: null,
         },
       ],
     })
@@ -126,6 +166,8 @@ describe('study plan bindings', () => {
     await renameStudyPlanSubtopic('t1', 's1', 'Caching')
     await deleteStudyPlanSubtopic('t1', 's1')
     await moveStudyPlanSubtopic('t1', 's2', 'DOWN')
+    await startStudyPlanSubtopic('t1', 's3')
+    await stopStudyPlanSubtopic('t1', 's4')
     expect(await toggleStudyPlanSubtopic('t1', 's2')).toEqual({ suggestCompletion: true })
     await addStudyPlanMaterial('t1', material)
     await updateStudyPlanMaterial('m1', material)
@@ -140,6 +182,8 @@ describe('study plan bindings', () => {
     expect(RenameStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's1', 'Caching')
     expect(DeleteStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's1')
     expect(MoveStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's2', 'DOWN')
+    expect(StartStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's3')
+    expect(StopStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's4')
     expect(ToggleStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's2')
     expect(AddStudyPlanMaterial).toHaveBeenCalledWith('t1', material)
     expect(UpdateStudyPlanMaterial).toHaveBeenCalledWith('m1', material)

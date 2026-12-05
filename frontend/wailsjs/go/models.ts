@@ -2106,6 +2106,20 @@ export namespace desktop {
 		}
 	}
 	
+	export class StudyPlanCurrentSubtopicDTO {
+	    id: string;
+	    title: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StudyPlanCurrentSubtopicDTO(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	    }
+	}
 	export class StudyPlanMaterialDTO {
 	    id: string;
 	    kind: string;
@@ -2127,7 +2141,7 @@ export namespace desktop {
 	export class StudyPlanSubtopicDTO {
 	    id: string;
 	    title: string;
-	    done: boolean;
+	    status: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new StudyPlanSubtopicDTO(source);
@@ -2137,7 +2151,7 @@ export namespace desktop {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.title = source["title"];
-	        this.done = source["done"];
+	        this.status = source["status"];
 	    }
 	}
 	export class StudyPlanTopicDTO {
@@ -2151,6 +2165,7 @@ export namespace desktop {
 	    total: number;
 	    subtopics: StudyPlanSubtopicDTO[];
 	    materials: StudyPlanMaterialDTO[];
+	    currentSubtopic?: StudyPlanCurrentSubtopicDTO;
 	
 	    static createFrom(source: any = {}) {
 	        return new StudyPlanTopicDTO(source);
@@ -2168,6 +2183,7 @@ export namespace desktop {
 	        this.total = source["total"];
 	        this.subtopics = this.convertValues(source["subtopics"], StudyPlanSubtopicDTO);
 	        this.materials = this.convertValues(source["materials"], StudyPlanMaterialDTO);
+	        this.currentSubtopic = this.convertValues(source["currentSubtopic"], StudyPlanCurrentSubtopicDTO);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

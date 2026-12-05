@@ -223,9 +223,13 @@ export function StartAttempt(arg1:string,arg2:string,arg3:boolean):Promise<deskt
 
 export function StartKnowledgeIndex(arg1:context.Context):Promise<void>;
 
+export function StartStudyPlanSubtopic(arg1:string,arg2:string):Promise<void>;
+
 export function StartStudySession(arg1:string,arg2:string,arg3:string):Promise<desktop.StudySessionResult>;
 
 export function Startup(arg1:context.Context):Promise<void>;
+
+export function StopStudyPlanSubtopic(arg1:string,arg2:string):Promise<void>;
 
 export function SubmitAttempt(arg1:string,arg2:string,arg3:string):Promise<desktop.AttemptDTO>;
 

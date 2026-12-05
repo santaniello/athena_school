@@ -31,8 +31,8 @@ func storedTopic() domain.Topic {
 	return domain.Topic{
 		ID: "t1", PlanID: "p1", Title: "Kubernetes", StartMonth: 2, EndMonth: 4, Status: domain.StatusInProgress,
 		Subtopics: []domain.Subtopic{
-			{ID: "s1", TopicID: "t1", Title: "Pods", Done: true, Position: 0},
-			{ID: "s2", TopicID: "t1", Title: "Helm", Done: false, Position: 1},
+			{ID: "s1", TopicID: "t1", Title: "Pods", Status: domain.SubtopicDone, Position: 0},
+			{ID: "s2", TopicID: "t1", Title: "Helm", Status: domain.SubtopicInProgress, Position: 1},
 		},
 	}
 }
@@ -56,6 +56,9 @@ func TestGetPlan_derivesOverdueAndProgressAndSortsTopics(t *testing.T) {
 	assert.True(t, view.Topics[0].Overdue)
 	assert.Equal(t, 1, view.Topics[0].Done)
 	assert.Equal(t, 2, view.Topics[0].Total)
+	require.NotNil(t, view.Topics[0].Current)
+	assert.Equal(t, "s2", view.Topics[0].Current.ID)
+	assert.Nil(t, view.Topics[1].Current)
 	assert.Equal(t, "t2", view.Topics[1].Topic.ID)
 	assert.False(t, view.Topics[1].Overdue)
 }
@@ -212,7 +215,7 @@ func TestAddSubtopic_savesTheChecklistWithTheNewEntryLast(t *testing.T) {
 	ctx := context.Background()
 	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Once()
 	want := storedTopic().Subtopics
-	want = append(want, domain.Subtopic{ID: "new-id", TopicID: "t1", Title: "Ingress", Position: 2})
+	want = append(want, domain.Subtopic{ID: "new-id", TopicID: "t1", Title: "Ingress", Status: domain.SubtopicPending, Position: 2})
 	repo.EXPECT().SaveSubtopics(ctx, "t1", want).Return(nil).Once()
 
 	// When a subtopic is added, Then the whole checklist is saved
@@ -237,7 +240,7 @@ func TestDeleteSubtopic_savesTheRepackedChecklist(t *testing.T) {
 	service, repo := newService(t)
 	ctx := context.Background()
 	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Once()
-	want := []domain.Subtopic{{ID: "s2", TopicID: "t1", Title: "Helm", Position: 0}}
+	want := []domain.Subtopic{{ID: "s2", TopicID: "t1", Title: "Helm", Status: domain.SubtopicInProgress, Position: 0}}
 	repo.EXPECT().SaveSubtopics(ctx, "t1", want).Return(nil).Once()
 
 	// When the first is deleted, Then the other moves to position 0
@@ -250,8 +253,8 @@ func TestMoveSubtopic_savesTheNewOrder(t *testing.T) {
 	ctx := context.Background()
 	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Once()
 	want := []domain.Subtopic{
-		{ID: "s2", TopicID: "t1", Title: "Helm", Position: 0},
-		{ID: "s1", TopicID: "t1", Title: "Pods", Done: true, Position: 1},
+		{ID: "s2", TopicID: "t1", Title: "Helm", Status: domain.SubtopicInProgress, Position: 0},
+		{ID: "s1", TopicID: "t1", Title: "Pods", Status: domain.SubtopicDone, Position: 1},
 	}
 	repo.EXPECT().SaveSubtopics(ctx, "t1", want).Return(nil).Once()
 
@@ -265,7 +268,7 @@ func TestToggleSubtopic_savesAndReturnsTheSuggestion(t *testing.T) {
 	ctx := context.Background()
 	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Once()
 	want := storedTopic().Subtopics
-	want[1].Done = true
+	want[1].Status = domain.SubtopicDone
 	repo.EXPECT().SaveSubtopics(ctx, "t1", want).Return(nil).Once()
 
 	// When s2 is checked
@@ -280,7 +283,7 @@ func TestSubtopicChanges_doNotSaveOnADomainError(t *testing.T) {
 	// Given a stored topic
 	service, repo := newService(t)
 	ctx := context.Background()
-	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Times(5)
+	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Times(7)
 
 	// When each change hits a domain rule, Then nothing is saved
 	assert.ErrorIs(t, service.AddSubtopic(ctx, "t1", " "), domain.ErrEmptyTitle)
@@ -289,6 +292,35 @@ func TestSubtopicChanges_doNotSaveOnADomainError(t *testing.T) {
 	assert.ErrorIs(t, service.MoveSubtopic(ctx, "t1", "s1", "SIDEWAYS"), domain.ErrInvalidDirection)
 	_, err := service.ToggleSubtopic(ctx, "t1", "zzz")
 	assert.ErrorIs(t, err, domain.ErrSubtopicNotFound)
+	assert.ErrorIs(t, service.StartSubtopic(ctx, "t1", "zzz"), domain.ErrSubtopicNotFound)
+	assert.ErrorIs(t, service.StopSubtopic(ctx, "t1", "zzz"), domain.ErrSubtopicNotFound)
+}
+
+func TestStartSubtopic_savesTheNewInProgressSubtopic(t *testing.T) {
+	// Given a topic whose in-progress subtopic is s2
+	service, repo := newService(t)
+	ctx := context.Background()
+	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Once()
+	want := storedTopic().Subtopics
+	want[0].Status = domain.SubtopicInProgress
+	want[1].Status = domain.SubtopicPending
+	repo.EXPECT().SaveSubtopics(ctx, "t1", want).Return(nil).Once()
+
+	// When s1 is started, Then s1 replaces s2 as the one in progress
+	require.NoError(t, service.StartSubtopic(ctx, "t1", "s1"))
+}
+
+func TestStopSubtopic_savesTheTopicWithNoneInProgress(t *testing.T) {
+	// Given a topic whose in-progress subtopic is s2
+	service, repo := newService(t)
+	ctx := context.Background()
+	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Once()
+	want := storedTopic().Subtopics
+	want[1].Status = domain.SubtopicPending
+	repo.EXPECT().SaveSubtopics(ctx, "t1", want).Return(nil).Once()
+
+	// When s2 is stopped, Then it is saved as pending
+	require.NoError(t, service.StopSubtopic(ctx, "t1", "s2"))
 }
 
 func TestSubtopicChanges_reportAMissingTopicAndSaveFailures(t *testing.T) {
@@ -298,7 +330,7 @@ func TestSubtopicChanges_reportAMissingTopicAndSaveFailures(t *testing.T) {
 	repo.EXPECT().GetTopic(ctx, "zzz").Return(domain.Topic{}, domain.ErrTopicNotFound).Once()
 	repo.EXPECT().GetTopic(ctx, "t1").Return(storedTopic(), nil).Once()
 	unchecked := storedTopic().Subtopics
-	unchecked[0].Done = false
+	unchecked[0].Status = domain.SubtopicPending
 	repo.EXPECT().SaveSubtopics(ctx, "t1", unchecked).Return(errBoom).Once()
 
 	// When subtopics change, Then both failures are kept

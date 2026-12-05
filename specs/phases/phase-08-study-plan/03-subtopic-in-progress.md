@@ -78,12 +78,12 @@ func CurrentSubtopic(t Topic) (Subtopic, bool)                // the IN_PROGRESS
 
 ## Tasks
 
-- [ ] Domain: subtopic status, `StartSubtopic`, `StopSubtopic`, `CurrentSubtopic`, toggle and
+- [x] Domain: subtopic status, `StartSubtopic`, `StopSubtopic`, `CurrentSubtopic`, toggle and
       progress on the status, every branch of decisions 2–5
-- [ ] SQLite: migration from `done` (decision 10), partial unique index, repository on `status`
-- [ ] Application + bindings: start/stop use cases and bindings, current subtopic in the view and DTO
-- [ ] Frontend: subtopic name in the timeline bar, In progress badge, Start/Stop, strings en/pt, tests
-- [ ] Docs: CHANGELOG (`Added`), README, specs index
+- [x] SQLite: migration from `done` (decision 10), partial unique index, repository on `status`
+- [x] Application + bindings: start/stop use cases and bindings, current subtopic in the view and DTO
+- [x] Frontend: subtopic name in the timeline bar, In progress badge, Start/Stop, strings en/pt, tests
+- [x] Docs: CHANGELOG (`Added`), README, specs index
 
 ## Acceptance Criteria
 

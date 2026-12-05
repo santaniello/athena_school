@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Play } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { StudyPlanStatus, StudyPlanTopic } from '@/lib/study-plan'
 import { StatusPill } from './shared'
@@ -32,7 +32,7 @@ function rowClass(selected: boolean): string {
 // Hatched when dropped (BAR_STYLE), outlined when overdue.
 function barClass(topic: StudyPlanTopic): string {
   return cn(
-    'h-5 rounded-md',
+    'flex h-7 min-w-0 items-center overflow-hidden rounded-md px-2',
     BAR_STYLE[topic.status],
     topic.overdue && 'ring-2 ring-[#e8875a] ring-offset-1 ring-offset-card',
   )
@@ -49,7 +49,8 @@ interface StudyPlanTimelineProps {
 }
 
 // The twelve months of the plan's year with one row per topic: its label and a
-// bar over its months. Overdue and progress come from the backend.
+// bar over its months, labelled with the subtopic in progress. Overdue,
+// progress and the current subtopic come from the backend.
 export function StudyPlanTimeline({
   year,
   topics,
@@ -59,6 +60,11 @@ export function StudyPlanTimeline({
 }: StudyPlanTimelineProps) {
   const { t } = useTranslation('studyPlan')
   const month = (value: number) => t(`months.${value}`)
+  const barLabel = (topic: StudyPlanTopic) => {
+    const period = `${topic.title}: ${month(topic.startMonth)} – ${month(topic.endMonth)}`
+    const current = topic.currentSubtopic
+    return current ? `${period}. ${t('timeline.current', { title: current.title })}` : period
+  }
   return (
     <section
       aria-label={t('timeline.title')}
@@ -114,12 +120,23 @@ export function StudyPlanTimeline({
               <div className="grid h-full grid-cols-12 items-center gap-1 rounded-lg bg-muted/30 py-2">
                 <div
                   role="img"
-                  aria-label={`${topic.title}: ${month(topic.startMonth)} – ${month(topic.endMonth)}`}
+                  aria-label={barLabel(topic)}
+                  title={topic.currentSubtopic?.title}
                   data-status={topic.status}
                   data-overdue={topic.overdue}
                   style={{ gridColumn: `${topic.startMonth} / ${topic.endMonth + 1}` }}
                   className={barClass(topic)}
-                />
+                >
+                  {topic.currentSubtopic && (
+                    <span
+                      data-testid="bar-current"
+                      className="flex min-w-0 items-center gap-1 text-xs font-bold text-foreground [text-shadow:0_1px_2px_rgba(0,0,0,0.6)]"
+                    >
+                      <Play className="size-3 shrink-0 fill-current" aria-hidden="true" />
+                      <span className="truncate">{topic.currentSubtopic.title}</span>
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           ))}
