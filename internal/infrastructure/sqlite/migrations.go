@@ -437,6 +437,40 @@ var migrations = []func(*sql.DB) error{
 		fingerprint TEXT NOT NULL,
 		created_at  TEXT NOT NULL
 	)`),
+	// study_plans and their children hold the yearly Study Plan: one plan per
+	// year, independent from folders and sessions; deleting a plan or a topic
+	// cascades. See specs/phases/phase-08-study-plan/01-plan-domain-and-persistence.md.
+	execSQL(`CREATE TABLE IF NOT EXISTS study_plans (
+		id         TEXT PRIMARY KEY,
+		year       INTEGER NOT NULL UNIQUE,
+		created_at TEXT NOT NULL
+	)`),
+	execSQL(`CREATE TABLE IF NOT EXISTS study_plan_topics (
+		id          TEXT PRIMARY KEY,
+		plan_id     TEXT NOT NULL REFERENCES study_plans(id) ON DELETE CASCADE,
+		title       TEXT NOT NULL,
+		start_month INTEGER NOT NULL CHECK (start_month BETWEEN 1 AND 12),
+		end_month   INTEGER NOT NULL CHECK (end_month BETWEEN 1 AND 12),
+		status      TEXT NOT NULL CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'DONE', 'DROPPED')),
+		created_at  TEXT NOT NULL,
+		CHECK (start_month <= end_month)
+	)`),
+	execSQL(`CREATE TABLE IF NOT EXISTS study_plan_subtopics (
+		id       TEXT PRIMARY KEY,
+		topic_id TEXT NOT NULL REFERENCES study_plan_topics(id) ON DELETE CASCADE,
+		title    TEXT NOT NULL,
+		done     INTEGER NOT NULL,
+		position INTEGER NOT NULL,
+		UNIQUE (topic_id, position)
+	)`),
+	execSQL(`CREATE TABLE IF NOT EXISTS study_plan_materials (
+		id         TEXT PRIMARY KEY,
+		topic_id   TEXT NOT NULL REFERENCES study_plan_topics(id) ON DELETE CASCADE,
+		kind       TEXT NOT NULL CHECK (kind IN ('COURSE', 'BOOK', 'ARTICLE', 'VIDEO', 'OTHER')),
+		title      TEXT NOT NULL,
+		url        TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	)`),
 }
 
 // addSessionConceptsDisplayNameColumn adds session_concepts.display_name, the

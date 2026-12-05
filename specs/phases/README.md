@@ -44,6 +44,7 @@ Payments         Paddle
 | [5](phase-05-progress/) | Progress | Per-folder learning progress: each session is a topic, with quiz and lab results, evidence and insights | Phases 3, 4 |
 | [6](phase-06-logs/) | Logs | Centralized structured file logging (JSONL, rotation, retention, redaction) used by every module | Phase 5 |
 | [7](phase-07-improve-arch-lab/) | Improve Arch Lab | Architecture Lab per folder, higher-quality generated challenges, canonical session-free interviews, registered canonical problems | Phase 3 |
+| [8](phase-08-study-plan/) | Study Plan | A free-form yearly study plan: topics with a month range, status, subtopic checklist and materials | Phase 1 |
 
 ---
 
@@ -212,6 +213,23 @@ requirements.
 
 ---
 
+## Phase 8 — Study Plan
+
+A **Study Plan** tab to plan a calendar year freely: topics with a month range and a user-set status
+(Not started, In progress, Done, Dropped), an ordered subtopic checklist and the materials used to
+study them (course, book, article, video, other, with an optional link). Overdue and checklist
+progress are derived on read; checking the last subtopic suggests marking the topic as Done. The plan
+is deliberately independent from folders, sessions and Progress. Visual reference: [approved mockup](phase-08-study-plan/mockup/).
+
+| Spec | Description |
+|---|---|
+| [01-plan-domain-and-persistence.md](phase-08-study-plan/01-plan-domain-and-persistence.md) | One plan per year (create and delete), topics, subtopics, materials, overdue and completion-suggestion rules, SQLite tables, reset |
+| [02-study-plan-screen.md](phase-08-study-plan/02-study-plan-screen.md) | Menu item, year navigation, create and delete plan, 12-month timeline, topic detail, checklist with reorder, materials with external links, completion dialog, `studyPlan` i18n namespace |
+
+Left for later: generating a plan with the LLM, copying unfinished topics to the next year.
+
+---
+
 ## Dependency Graph
 
 ```text
@@ -229,4 +247,5 @@ Phase 5 (Progress)
     ↓
 Phase 6 (Logs)
 Phase 7 (Improve Architecture Lab, depends on Phase 3)
+Phase 8 (Study Plan, depends on Phase 1)
 ```
