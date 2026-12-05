@@ -26,6 +26,7 @@ import QuizTakeScreen from '@/screens/QuizTakeScreen'
 import MindMapScreen from '@/screens/MindMapScreen'
 import MindMapViewScreen from '@/screens/MindMapViewScreen'
 import ProgressScreen from '@/screens/ProgressScreen'
+import StudyPlanScreen from '@/screens/StudyPlanScreen'
 import type { LabReturn } from '@/lib/lab'
 import type { QuizReturn } from '@/lib/quiz'
 import type { MindMapReturn } from '@/lib/mindmap'
@@ -687,6 +688,8 @@ function AppShell() {
           )
         ) : section === 'progress' ? (
           <ProgressScreen onStartQuiz={startProgressQuiz} onStartExam={startProgressExam} />
+        ) : section === 'studyPlan' ? (
+          <StudyPlanScreen />
         ) : section === 'documentation' ? (
           <DocumentationScreen />
         ) : section === 'profile' && profile ? (
