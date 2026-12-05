@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input'
 import { studyPlanErrorMessage, type StudyPlanTopicInput } from '@/lib/study-plan'
 import { ConfirmDialog } from './confirm-dialog'
 import { ErrorText } from './shared'
-import { MONTHS, SELECT_CLASS } from './styles'
+import { MONTHS } from './styles'
+import { PlanSelect } from './plan-select'
 
 // Asks whether to mark the topic as Done once the backend says its checklist
 // was just completed. Not now changes nothing.
@@ -122,21 +123,14 @@ function NewTopicForm({
     }
   }
 
+  const months: [string, string][] = MONTHS.map((month) => [String(month), t(`months.${month}`)])
   const monthSelect = (label: string, value: number, onPick: (month: number) => void) => (
-    <label className="flex flex-col gap-1 text-xs font-bold text-muted-foreground">
-      {label}
-      <select
-        className={SELECT_CLASS}
-        value={value}
-        onChange={(event) => onPick(Number(event.target.value))}
-      >
-        {MONTHS.map((month) => (
-          <option key={month} value={month}>
-            {t(`months.${month}`)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <PlanSelect
+      label={label}
+      value={String(value)}
+      options={months}
+      onChange={(next) => onPick(Number(next))}
+    />
   )
 
   return (

@@ -15,7 +15,7 @@ import {
   type StudyPlanTopic,
 } from '@/lib/study-plan'
 import { ErrorText } from './shared'
-import { SELECT_CLASS } from './styles'
+import { PlanSelect } from './plan-select'
 
 const EMPTY_FORM: StudyPlanMaterialInput = { kind: 'COURSE', title: '', url: '' }
 
@@ -130,20 +130,12 @@ export function MaterialList({ topic, onChanged }: MaterialListProps) {
         className="flex flex-col gap-2.5 rounded-xl border border-dashed border-border p-3"
       >
         <div className="flex flex-wrap gap-2.5">
-          <label className="flex flex-col gap-1 text-xs font-bold text-muted-foreground">
-            {t('materials.kind')}
-            <select
-              className={SELECT_CLASS}
-              value={form.kind}
-              onChange={(event) => setForm({ ...form, kind: event.target.value as MaterialKind })}
-            >
-              {MATERIAL_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {t(`materials.kinds.${kind}`)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <PlanSelect<MaterialKind>
+            label={t('materials.kind')}
+            value={form.kind}
+            options={MATERIAL_KINDS.map((kind) => [kind, t(`materials.kinds.${kind}`)])}
+            onChange={(kind) => setForm({ ...form, kind })}
+          />
           <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs font-bold text-muted-foreground">
             {t('materials.name')}
             <Input

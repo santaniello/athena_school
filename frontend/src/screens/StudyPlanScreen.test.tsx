@@ -21,6 +21,7 @@ import {
   type StudyPlanTopic,
 } from '@/lib/study-plan'
 import { setLabLanguage } from '@/i18n'
+import { studyPlanEn as en } from '@/i18n/locales/study-plan-en'
 import StudyPlanScreen from './StudyPlanScreen'
 
 vi.mock('@/lib/study-plan', async (importOriginal) => ({
@@ -98,6 +99,20 @@ async function renderScreen() {
 
 function timelineRow(name: RegExp | string) {
   return screen.getByRole('button', { name })
+}
+
+// Opens a dropdown and picks the option shown with that name.
+async function choose(user: ReturnType<typeof userEvent.setup>, select: HTMLElement, name: string) {
+  await user.click(select)
+  await user.click(await screen.findByRole('option', { name }))
+}
+
+// The names a dropdown offers, in order; it is closed again afterwards.
+async function optionsOf(user: ReturnType<typeof userEvent.setup>, select: HTMLElement) {
+  await user.click(select)
+  const names = (await screen.findAllByRole('option')).map((option) => option.textContent)
+  await user.keyboard('{Escape}')
+  return names
 }
 
 function detail() {
@@ -264,7 +279,7 @@ describe('StudyPlanScreen', () => {
       detail().getByText('The period ended in Apr and the topic is neither Done nor Dropped.'),
     ).toBeInTheDocument()
 
-    await user.selectOptions(detail().getByRole('combobox', { name: 'Status' }), 'DONE')
+    await choose(user, detail().getByRole('combobox', { name: 'Status' }), 'Done')
 
     expect(updateStudyPlanTopic).toHaveBeenCalledWith('t1', {
       title: 'Kubernetes',
@@ -272,7 +287,7 @@ describe('StudyPlanScreen', () => {
       endMonth: 4,
       status: 'DONE',
     })
-    expect(await screen.findByText('Done', { selector: 'span' })).toBeInTheDocument()
+    expect(await within(timelineRow(/Kubernetes/)).findByText('Done')).toBeInTheDocument()
     expect(within(timelineRow(/Kubernetes/)).queryByText('Overdue')).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: /Kubernetes/ })).toHaveAttribute('data-overdue', 'false')
     expect(detail().queryByText(/The period ended/)).not.toBeInTheDocument()
@@ -282,7 +297,7 @@ describe('StudyPlanScreen', () => {
     const user = await renderScreen()
     await screen.findByRole('button', { name: /Kubernetes/ })
 
-    await user.selectOptions(detail().getByRole('combobox', { name: 'Start' }), '3')
+    await choose(user, detail().getByRole('combobox', { name: 'Start' }), 'Mar')
     expect(updateStudyPlanTopic).toHaveBeenLastCalledWith('t1', {
       title: 'Kubernetes',
       startMonth: 3,
@@ -290,7 +305,7 @@ describe('StudyPlanScreen', () => {
       status: 'IN_PROGRESS',
     })
 
-    await user.selectOptions(detail().getByRole('combobox', { name: 'End' }), '12')
+    await choose(user, detail().getByRole('combobox', { name: 'End' }), 'Dec')
     expect(updateStudyPlanTopic).toHaveBeenLastCalledWith('t1', {
       title: 'Kubernetes',
       startMonth: 2,
@@ -316,7 +331,7 @@ describe('StudyPlanScreen', () => {
     const user = await renderScreen()
     await screen.findByRole('button', { name: /Kubernetes/ })
 
-    await user.selectOptions(detail().getByRole('combobox', { name: 'Start' }), '9')
+    await choose(user, detail().getByRole('combobox', { name: 'Start' }), 'Sep')
 
     expect(await detail().findByRole('alert')).toHaveTextContent(
       'The start month must not be after the end month.',
@@ -357,12 +372,12 @@ describe('StudyPlanScreen', () => {
     const dialog = within(await screen.findByRole('dialog'))
     expect(dialog.getByRole('heading', { name: 'New topic' })).toBeInTheDocument()
     expect(dialog.getByRole('button', { name: 'Close' })).toBeInTheDocument()
-    const month = String(new Date().getMonth() + 1)
-    expect(dialog.getByRole('combobox', { name: 'Start' })).toHaveValue(month)
-    expect(dialog.getByRole('combobox', { name: 'End' })).toHaveValue(month)
+    const month = en.months[(new Date().getMonth() + 1) as keyof typeof en.months]
+    expect(dialog.getByRole('combobox', { name: 'Start' })).toHaveTextContent(month)
+    expect(dialog.getByRole('combobox', { name: 'End' })).toHaveTextContent(month)
     await user.type(dialog.getByRole('textbox', { name: 'Title' }), 'Go concurrency')
-    await user.selectOptions(dialog.getByRole('combobox', { name: 'Start' }), '8')
-    await user.selectOptions(dialog.getByRole('combobox', { name: 'End' }), '10')
+    await choose(user, dialog.getByRole('combobox', { name: 'Start' }), 'Aug')
+    await choose(user, dialog.getByRole('combobox', { name: 'End' }), 'Oct')
     await user.click(dialog.getByRole('button', { name: 'Create' }))
 
     expect(createStudyPlanTopic).toHaveBeenCalledWith(YEAR, {
@@ -543,7 +558,7 @@ describe('StudyPlanScreen', () => {
       await screen.findByRole('button', { name: /Kubernetes/ })
       const form = within(detail().getByRole('form', { name: 'Add material' }))
 
-      await user.selectOptions(form.getByRole('combobox', { name: 'Kind' }), 'ARTICLE')
+      await choose(user, form.getByRole('combobox', { name: 'Kind' }), 'Article')
       await user.type(form.getByRole('textbox', { name: 'Title' }), 'Borg paper')
       await user.type(
         form.getByRole('textbox', { name: 'Link (optional, http/https)' }),
@@ -738,7 +753,6 @@ describe('StudyPlanScreen', () => {
 
       await user.click(screen.getByRole('button', { name: '+ New topic' }))
       const dialog = within(await screen.findByRole('dialog'))
-      expect(dialog.getAllByRole('option', { name: 'Aug' })).toHaveLength(2)
       await user.click(dialog.getByRole('button', { name: 'Cancel' }))
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
@@ -752,11 +766,10 @@ describe('StudyPlanScreen', () => {
 
   describe('topic detail', () => {
     it('offers the months and statuses by name', async () => {
-      await renderScreen()
+      const user = await renderScreen()
       await screen.findByRole('button', { name: /Kubernetes/ })
 
-      const start = within(detail().getByRole('combobox', { name: 'Start' }))
-      expect(start.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      expect(await optionsOf(user, detail().getByRole('combobox', { name: 'Start' }))).toEqual([
         'Jan',
         'Feb',
         'Mar',
@@ -770,8 +783,7 @@ describe('StudyPlanScreen', () => {
         'Nov',
         'Dec',
       ])
-      const status = within(detail().getByRole('combobox', { name: 'Status' }))
-      expect(status.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      expect(await optionsOf(user, detail().getByRole('combobox', { name: 'Status' }))).toEqual([
         'Not started',
         'In progress',
         'Done',
@@ -807,9 +819,9 @@ describe('StudyPlanScreen', () => {
       const user = await renderScreen()
       await screen.findByRole('button', { name: /Kubernetes/ })
 
-      await user.selectOptions(detail().getByRole('combobox', { name: 'Start' }), '9')
+      await choose(user, detail().getByRole('combobox', { name: 'Start' }), 'Sep')
       await detail().findByRole('alert')
-      await user.selectOptions(detail().getByRole('combobox', { name: 'Start' }), '1')
+      await choose(user, detail().getByRole('combobox', { name: 'Start' }), 'Jan')
 
       await vi.waitFor(() => expect(detail().queryByRole('alert')).not.toBeInTheDocument())
     })
@@ -961,14 +973,9 @@ describe('StudyPlanScreen', () => {
       const user = await renderScreen()
       await screen.findByRole('button', { name: /Kubernetes/ })
 
-      const kinds = form('Add material').getAllByRole('option')
-      expect(kinds.map((option) => option.textContent)).toEqual([
-        'Course',
-        'Book',
-        'Article',
-        'Video',
-        'Other',
-      ])
+      expect(
+        await optionsOf(user, form('Add material').getByRole('combobox', { name: 'Kind' })),
+      ).toEqual(['Course', 'Book', 'Article', 'Video', 'Other'])
       expect(form('Add material').queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
 
       const book = within(detail().getByText('Kubernetes Up & Running').closest('li')!)

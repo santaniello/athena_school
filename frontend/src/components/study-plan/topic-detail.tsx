@@ -16,7 +16,8 @@ import { ConfirmDialog } from './confirm-dialog'
 import { MaterialList } from './material-list'
 import { SubtopicList } from './subtopic-list'
 import { ErrorText } from './shared'
-import { MONTHS, SELECT_CLASS } from './styles'
+import { MONTHS } from './styles'
+import { PlanSelect } from './plan-select'
 
 interface TopicDetailProps {
   topic: StudyPlanTopic
@@ -67,21 +68,14 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
     await onChanged()
   }
 
+  const months: [string, string][] = MONTHS.map((month) => [String(month), t(`months.${month}`)])
   const monthSelect = (label: string, value: number, key: 'startMonth' | 'endMonth') => (
-    <label className="flex flex-col gap-1 text-xs font-bold text-muted-foreground">
-      {label}
-      <select
-        className={SELECT_CLASS}
-        value={value}
-        onChange={(event) => void update({ [key]: Number(event.target.value) })}
-      >
-        {MONTHS.map((month) => (
-          <option key={month} value={month}>
-            {t(`months.${month}`)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <PlanSelect
+      label={label}
+      value={String(value)}
+      options={months}
+      onChange={(next) => void update({ [key]: Number(next) })}
+    />
   )
 
   return (
@@ -104,20 +98,12 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
         </label>
         {monthSelect(t('detail.start'), topic.startMonth, 'startMonth')}
         {monthSelect(t('detail.end'), topic.endMonth, 'endMonth')}
-        <label className="flex flex-col gap-1 text-xs font-bold text-muted-foreground">
-          {t('detail.status')}
-          <select
-            className={SELECT_CLASS}
-            value={topic.status}
-            onChange={(event) => void update({ status: event.target.value as StudyPlanStatus })}
-          >
-            {STUDY_PLAN_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {t(`status.${status}`)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <PlanSelect<StudyPlanStatus>
+          label={t('detail.status')}
+          value={topic.status}
+          options={STUDY_PLAN_STATUSES.map((status) => [status, t(`status.${status}`)])}
+          onChange={(status) => void update({ status })}
+        />
         <Button
           type="button"
           variant="destructive"
