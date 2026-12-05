@@ -48,6 +48,10 @@ func (r *Resetter) Reset(ctx context.Context) error {
 		// with children before parents: no Phase 3 table cascades (a
 		// challenge, a quiz or a mind map is never deleted by anything else),
 		// so each level is cleared explicitly.
+		{`DELETE FROM study_plan_materials`, nil},
+		{`DELETE FROM study_plan_subtopics`, nil},
+		{`DELETE FROM study_plan_topics`, nil},
+		{`DELETE FROM study_plans`, nil},
 		{`DELETE FROM topic_insights`, nil},
 		{`DELETE FROM folder_insights`, nil},
 		{`DELETE FROM concept_evidence`, nil},

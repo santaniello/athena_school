@@ -44,8 +44,8 @@ Visual reference: the approved [mockup](mockup/).
     error.
 11. **Topic order:** by `StartMonth`, then `EndMonth`, then creation time.
 12. **The domain is pure and isolated** (ADR-001). `internal/domain/studyplan` imports no other domain
-    package. "Today" comes from a clock port injected into the application service, so the overdue
-    rule is tested with fixed dates.
+    package. "Today" is injected into the application service (a `now` function, as in the other
+    services), so the overdue rule is tested with fixed dates.
 13. **Reset wipes every plan**, like every other user content.
 14. **A whole plan can be deleted.** Deleting a plan removes its topics, subtopics and materials for
     good (no archive, no undo); the year then has no plan and a new one can be created for it. Any
@@ -102,18 +102,28 @@ type ToggleResult struct {
 func ToggleSubtopic(t Topic, subtopicID string) (ToggleResult, error)
 func MoveSubtopic(t Topic, subtopicID string, direction Direction) (Topic, error) // UP, DOWN; no-op at the edges
 func RemoveSubtopic(t Topic, subtopicID string) (Topic, error)                   // re-packs positions
+func AddSubtopic(t Topic, id, title string) (Topic, error)                       // appended last
+func RenameSubtopic(t Topic, subtopicID, title string) (Topic, error)
+func SortTopics(topics []Topic)                                                  // decision 11
 
-type Repository interface { /* plan by year, create plan, save/delete topic, subtopics, materials */ }
-type Clock interface { Now() time.Time }
+type Repository interface {
+    GetPlan(ctx, year) (Plan, error); CreatePlan(ctx, Plan) error; DeletePlan(ctx, year) error
+    GetTopic(ctx, id) (Topic, error); CreateTopic(ctx, Topic) error; UpdateTopic(ctx, Topic) error; DeleteTopic(ctx, id) error
+    SaveSubtopics(ctx, topicID, []Subtopic) error // replaces the whole checklist atomically
+    CreateMaterial(ctx, Material) error; UpdateMaterial(ctx, Material) error; DeleteMaterial(ctx, id) error
+}
 ```
 
 Sentinel errors: `ErrPlanExists`, `ErrPlanNotFound`, `ErrTopicNotFound`, `ErrSubtopicNotFound`,
 `ErrMaterialNotFound`, `ErrEmptyTitle`, `ErrInvalidMonthRange`, `ErrInvalidStatus`,
-`ErrInvalidMaterialKind`, `ErrInvalidURL`.
+`ErrInvalidMaterialKind`, `ErrInvalidURL`, `ErrInvalidDirection`.
 
 ## Application
 
-`internal/application/studyplan.Service`, built with the repository, the clock and a logger:
+`internal/application/studyplan.Service`, built with the repository (`now` and `newID` are
+injectable for tests). Every checklist change reads the topic, applies the domain function and saves
+the whole checklist. No operation is logged: they are plain local CRUD (Phase 6.3 logs only the
+relevant, long-running operations).
 
 - `GetPlan(ctx, year)` → the plan view of that year, or "no plan" (not an error).
 - `CreatePlan(ctx, year)` → `ErrPlanExists` if the year already has one.
@@ -140,7 +150,8 @@ study_plan_materials  (id TEXT PK, topic_id → study_plan_topics, kind, title, 
 ```
 
 `CHECK` constraints mirror the domain (months 1–12, `start_month <= end_month`, status and kind
-values). Moving a subtopic swaps two positions inside one transaction. The resetter deletes the four
+values). Saving a checklist deletes and re-inserts the topic's subtopics inside one transaction, so a
+move or delete never leaves a gap or a duplicate position. The resetter deletes the four
 tables (children first).
 
 ## Tasks
