@@ -225,6 +225,7 @@ is deliberately independent from folders, sessions and Progress. Visual referenc
 |---|---|
 | [01-plan-domain-and-persistence.md](phase-08-study-plan/01-plan-domain-and-persistence.md) | One plan per year (create and delete), topics, subtopics, materials, overdue and completion-suggestion rules, SQLite tables, reset |
 | [02-study-plan-screen.md](phase-08-study-plan/02-study-plan-screen.md) | Menu item, year navigation, create and delete plan, 12-month timeline, topic detail, checklist with reorder, materials with external links, completion dialog, `studyPlan` i18n namespace |
+| [03-subtopic-in-progress.md](phase-08-study-plan/03-subtopic-in-progress.md) | Subtopic status (pending, in progress, done), at most one in progress per topic, set by the user; its name in the topic's timeline bar |
 
 Left for later: generating a plan with the LLM, copying unfinished topics to the next year.
 
