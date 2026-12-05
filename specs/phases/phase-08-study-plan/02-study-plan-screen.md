@@ -54,11 +54,11 @@ the bindings.
 
 ## Tasks
 
-- [ ] Wails bindings + tests
-- [ ] Frontend: menu item, screen, timeline, topic detail, subtopics, materials, completion dialog,
+- [x] Wails bindings + tests
+- [x] Frontend: menu item, screen, timeline, topic detail, subtopics, materials, completion dialog,
       empty year, delete-plan confirmation, `studyPlan` namespace (en/pt), tests with mocked bindings
-- [ ] `AGENTS.md` Language section lists the Study Plan screen and its namespace
-- [ ] Docs: CHANGELOG (`Added`), README features, in-app manual if it lists the tabs
+- [x] `AGENTS.md` Language section lists the Study Plan screen and its namespace
+- [x] Docs: CHANGELOG (`Added`), README features, in-app manual if it lists the tabs
 
 ## Acceptance Criteria
 

@@ -459,7 +459,7 @@ var migrations = []func(*sql.DB) error{
 		id       TEXT PRIMARY KEY,
 		topic_id TEXT NOT NULL REFERENCES study_plan_topics(id) ON DELETE CASCADE,
 		title    TEXT NOT NULL,
-		done     INTEGER NOT NULL,
+		status   TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'IN_PROGRESS', 'DONE')),
 		position INTEGER NOT NULL,
 		UNIQUE (topic_id, position)
 	)`),
@@ -471,6 +471,37 @@ var migrations = []func(*sql.DB) error{
 		url        TEXT NOT NULL,
 		created_at TEXT NOT NULL
 	)`),
+	// A subtopic has a status instead of a done flag, and a topic has at most
+	// one subtopic IN_PROGRESS. See
+	// specs/phases/phase-08-study-plan/03-subtopic-in-progress.md.
+	migrateStudyPlanSubtopicsStatus,
+	execSQL(`CREATE UNIQUE INDEX IF NOT EXISTS idx_study_plan_subtopics_in_progress
+		ON study_plan_subtopics (topic_id) WHERE status = 'IN_PROGRESS'`),
+}
+
+// migrateStudyPlanSubtopicsStatus turns the done flag of a database from before
+// spec 8.3 into the status column: done becomes DONE, the rest PENDING, and no
+// subtopic starts IN_PROGRESS. A database already on status is left as is.
+func migrateStudyPlanSubtopicsStatus(db *sql.DB) error {
+	has, err := hasColumn(db, "study_plan_subtopics", "done")
+	if err != nil || !has {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{
+		`ALTER TABLE study_plan_subtopics ADD COLUMN status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'IN_PROGRESS', 'DONE'))`,
+		`UPDATE study_plan_subtopics SET status = 'DONE' WHERE done <> 0`,
+		`ALTER TABLE study_plan_subtopics DROP COLUMN done`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // addSessionConceptsDisplayNameColumn adds session_concepts.display_name, the

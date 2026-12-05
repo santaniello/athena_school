@@ -9,6 +9,10 @@ export function AcceptOffer(arg1:string,arg2:string,arg3:string):Promise<desktop
 
 export function AcceptQuizOffer(arg1:string,arg2:number,arg3:string):Promise<desktop.QuizSummaryDTO>;
 
+export function AddStudyPlanMaterial(arg1:string,arg2:desktop.StudyPlanMaterialInput):Promise<void>;
+
+export function AddStudyPlanSubtopic(arg1:string,arg2:string):Promise<void>;
+
 export function AnswerDefenseQuestion(arg1:string,arg2:string):Promise<desktop.DefenseDTO>;
 
 export function CancelChallengeGeneration():Promise<void>;
@@ -27,6 +31,10 @@ export function ConfirmLinkImport(arg1:string,arg2:string,arg3:string):Promise<v
 
 export function CreateFolder(arg1:string):Promise<desktop.FolderResult>;
 
+export function CreateStudyPlan(arg1:number):Promise<void>;
+
+export function CreateStudyPlanTopic(arg1:number,arg2:desktop.StudyPlanTopicInput):Promise<string>;
+
 export function DeclineMindMapOffer(arg1:string):Promise<void>;
 
 export function DeclineOffer(arg1:string):Promise<void>;
@@ -40,6 +48,14 @@ export function DeleteFolder(arg1:string):Promise<void>;
 export function DeleteMindMap(arg1:string):Promise<void>;
 
 export function DeleteQuiz(arg1:string):Promise<void>;
+
+export function DeleteStudyPlan(arg1:number):Promise<void>;
+
+export function DeleteStudyPlanMaterial(arg1:string):Promise<void>;
+
+export function DeleteStudyPlanSubtopic(arg1:string,arg2:string):Promise<void>;
+
+export function DeleteStudyPlanTopic(arg1:string):Promise<void>;
 
 export function DeleteStudySession(arg1:string):Promise<void>;
 
@@ -103,6 +119,8 @@ export function GetQuizAttemptResult(arg1:string):Promise<desktop.QuizAttemptRes
 
 export function GetSessionSourceDocument(arg1:string,arg2:string):Promise<desktop.SourceDocumentResult>;
 
+export function GetStudyPlan(arg1:number):Promise<desktop.StudyPlanDTO>;
+
 export function GetStudySessionProgress(arg1:string):Promise<desktop.StudyProgressResult>;
 
 export function GetStudySessionSummary(arg1:string):Promise<desktop.StudySummaryResult>;
@@ -155,6 +173,8 @@ export function ListStudyMessagesBefore(arg1:string,arg2:string,arg3:number):Pro
 
 export function ListStudySessionsByFolder(arg1:string):Promise<Array<desktop.StudySessionResult>>;
 
+export function MoveStudyPlanSubtopic(arg1:string,arg2:string,arg3:string):Promise<void>;
+
 export function MoveStudySession(arg1:string,arg2:string):Promise<void>;
 
 export function NextDefenseQuestion(arg1:string):Promise<desktop.DefenseQuestionDTO>;
@@ -172,6 +192,8 @@ export function RegisterCanonicalProblem(arg1:desktop.RegisterCanonicalProblemIn
 export function RemoveSessionSource(arg1:string,arg2:string):Promise<void>;
 
 export function RenameFolder(arg1:string,arg2:string):Promise<void>;
+
+export function RenameStudyPlanSubtopic(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RequestHint(arg1:string,arg2:string):Promise<desktop.HintDTO>;
 
@@ -201,12 +223,22 @@ export function StartAttempt(arg1:string,arg2:string,arg3:boolean):Promise<deskt
 
 export function StartKnowledgeIndex(arg1:context.Context):Promise<void>;
 
+export function StartStudyPlanSubtopic(arg1:string,arg2:string):Promise<void>;
+
 export function StartStudySession(arg1:string,arg2:string,arg3:string):Promise<desktop.StudySessionResult>;
 
 export function Startup(arg1:context.Context):Promise<void>;
+
+export function StopStudyPlanSubtopic(arg1:string,arg2:string):Promise<void>;
 
 export function SubmitAttempt(arg1:string,arg2:string,arg3:string):Promise<desktop.AttemptDTO>;
 
 export function SubmitQuizAttempt(arg1:string,arg2:Array<desktop.QuizSelectionDTO>):Promise<desktop.QuizAttemptSummaryDTO>;
 
+export function ToggleStudyPlanSubtopic(arg1:string,arg2:string):Promise<desktop.StudyPlanToggleResult>;
+
 export function UpdateProfile(arg1:desktop.UserProfileInput):Promise<desktop.UserProfileInput>;
+
+export function UpdateStudyPlanMaterial(arg1:string,arg2:desktop.StudyPlanMaterialInput):Promise<void>;
+
+export function UpdateStudyPlanTopic(arg1:string,arg2:desktop.StudyPlanTopicInput):Promise<void>;

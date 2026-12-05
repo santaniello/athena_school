@@ -37,6 +37,7 @@ import {
 import { listSessionQuizzes } from '@/lib/quiz'
 import { listSessionMindMaps } from '@/lib/mindmap'
 import { getProgressDashboard } from '@/lib/progress'
+import { getStudyPlan } from '@/lib/study-plan'
 import { AppShell } from './app-shell'
 
 vi.mock('../../wailsjs/go/desktop/App', () => ({
@@ -171,6 +172,12 @@ vi.mock('@/screens/LabExamScreen', () => ({
       <button onClick={() => props.onExit('Time is up.')}>finish with notice</button>
     </div>
   ),
+}))
+
+// The Study Plan screen reads the shown year as soon as it mounts.
+vi.mock('@/lib/study-plan', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/study-plan')>()),
+  getStudyPlan: vi.fn((year: number) => Promise.resolve({ found: false, year, topics: [] })),
 }))
 
 // The Progress screen loads its dashboard as soon as it mounts.
@@ -397,6 +404,7 @@ describe('AppShell', () => {
       'Interactive Test',
       'Mind Map',
       'Progress',
+      'Study Plan',
       'Flashcards',
       'Interview',
       'Documentation',
@@ -450,6 +458,23 @@ describe('AppShell', () => {
     expect(await screen.findByRole('button', { name: /System Design/ })).toBeInTheDocument()
     expect(screen.queryByText(/Planned for Phase/)).not.toBeInTheDocument()
     expect(getProgressDashboard).toHaveBeenCalled()
+  })
+
+  it('opens the Study Plan screen on the current year', async () => {
+    // Given the app shell mounts
+    const user = userEvent.setup()
+    renderShell()
+    await screen.findByText(/Felipe\./)
+
+    // When selecting Study Plan
+    await user.click(screen.getByRole('button', { name: 'Study Plan' }))
+
+    // Then the topbar names the section and the screen reads the current year
+    expect(screen.getByRole('heading', { name: 'Study Plan', level: 1 })).toBeInTheDocument()
+    const year = new Date().getFullYear()
+    expect(await screen.findByRole('button', { name: `Create plan ${year}` })).toBeInTheDocument()
+    expect(getStudyPlan).toHaveBeenCalledWith(year)
+    expect(screen.queryByText(/Planned for Phase/)).not.toBeInTheDocument()
   })
 
   describe('items opened from a Progress topic', () => {
