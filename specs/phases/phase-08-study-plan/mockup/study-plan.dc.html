@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Athena — Plano de Estudo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&amp;family=Nunito:wght@400;600;700;800&amp;display=swap">
+<style>
+body{margin:0;background:#15110e}
+a{color:#e0b64a}a:hover{color:#f0cd72}
+button,select,input{font-family:inherit}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #15110e; color: #f5f2ea; font-family: 'Nunito', sans-serif; display: flex; flex-wrap: wrap; align-items: stretch">
+
+  <!-- Side menu (stays in English, like the rest of the navigation) -->
+  <nav aria-label="Main menu" style="flex: 1 1 220px; max-width: 240px; min-width: 200px; box-sizing: border-box; padding: 28px 16px; background: #1a1511; border-right: 1px solid rgba(255,255,255,0.08); display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 10px 24px">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#e0b64a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"></path><path d="M5 21V10"></path><path d="M9.5 21V10"></path><path d="M14.5 21V10"></path><path d="M19 21V10"></path><path d="M2 10l10-6 10 6z"></path></svg>
+      <span style="font-family: 'Cinzel', serif; font-weight: 700; font-size: 24px; color: #e0b64a; letter-spacing: 0.04em">Athena</span>
+    </div>
+    <sc-for list="{{nav}}" as="item" hint-placeholder-count="12">
+      <a href="#" style="{{item.style}}">{{item.label}}</a>
+    </sc-for>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 32px 32px 48px; display: flex; flex-direction: column; gap: 24px">
+
+    <!-- Header -->
+    <header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.1)">
+      <div style="width: 52px; height: 52px; border-radius: 14px; background: #2a241f; display: flex; align-items: center; justify-content: center">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e0b64a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"></rect><path d="M3 9h18"></path><path d="M8 2v4"></path><path d="M16 2v4"></path><path d="M7 13h6"></path><path d="M10 17h7"></path></svg>
+      </div>
+      <div style="flex: 1 1 260px">
+        <h1 style="margin: 0; font-family: 'Cinzel', serif; font-size: 32px; font-weight: 700; color: #f5f2ea">Plano de Estudo</h1>
+        <p style="margin: 2px 0 0; color: #a8a094; font-size: 15px">Planeje livremente o que você vai estudar no ano e com quais materiais.</p>
+      </div>
+      <div role="group" aria-label="Ano do plano" style="display: flex; align-items: center; gap: 6px; background: #211b16; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 4px">
+        <button type="button" aria-label="Ano anterior" onClick="{{prevYear}}" style="width: 44px; height: 44px; border: 0; border-radius: 9px; background: transparent; color: #c9c1b3; font-size: 20px; cursor: pointer">‹</button>
+        <span style="min-width: 72px; text-align: center; font-family: 'Cinzel', serif; font-size: 22px; font-weight: 700; color: #e0b64a">{{year}}</span>
+        <button type="button" aria-label="Próximo ano" onClick="{{nextYear}}" style="width: 44px; height: 44px; border: 0; border-radius: 9px; background: transparent; color: #c9c1b3; font-size: 20px; cursor: pointer">›</button>
+      </div>
+      <sc-if value="{{hasPlan}}" hint-placeholder-val="{{true}}">
+        <button type="button" onClick="{{askDelete}}" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(232,135,90,0.45); background: transparent; color: #f3a57f; font-weight: 700; font-size: 15px; cursor: pointer">Excluir plano</button>
+        <button type="button" style="height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #e0b64a; color: #1f1914; font-weight: 800; font-size: 15px; cursor: pointer">+ Novo assunto</button>
+      </sc-if>
+    </header>
+
+    <!-- Empty year -->
+    <sc-if value="{{noPlan}}" hint-placeholder-val="{{false}}">
+      <section aria-label="Plano vazio" style="background: #211b16; border: 1px dashed rgba(255,255,255,0.18); border-radius: 16px; padding: 56px 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center">
+        <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 24px; color: #f5f2ea">Nenhum plano para {{year}}</h2>
+        <p style="margin: 0; max-width: 460px; color: #a8a094; font-size: 15px">Crie o plano do ano e adicione assuntos com período, subtemas e materiais. Pendências de outros anos não são copiadas.</p>
+        <button type="button" onClick="{{createPlan}}" style="height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: #e0b64a; color: #1f1914; font-weight: 800; font-size: 15px; cursor: pointer">Criar plano {{year}}</button>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{hasPlan}}" hint-placeholder-val="{{true}}">
+      <!-- Timeline -->
+      <section aria-label="Linha do tempo" style="background: #211b16; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 10px; overflow-x: auto">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 6px">
+          <h2 style="margin: 0; font-size: 18px; font-weight: 800; color: #f5f2ea">Linha do tempo</h2>
+          <div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: #a8a094">
+            <sc-for list="{{legend}}" as="l" hint-placeholder-count="5">
+              <span style="display: flex; align-items: center; gap: 6px"><span style="{{l.swatch}}"></span>{{l.label}}</span>
+            </sc-for>
+          </div>
+        </div>
+        <div style="min-width: 860px; display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; gap: 12px; align-items: end">
+            <div style="flex: 0 0 280px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #8f877b">Assunto</div>
+            <div style="flex: 1 1 auto; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr))">
+              <sc-for list="{{months}}" as="m" hint-placeholder-count="12">
+                <div style="{{m.style}}">{{m.label}}</div>
+              </sc-for>
+            </div>
+          </div>
+          <sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+            <div style="display: flex; gap: 12px; align-items: stretch">
+              <button type="button" onClick="{{r.pick}}" aria-pressed="{{r.selected}}" style="{{r.labelStyle}}">
+                <span style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+                  <span style="font-size: 15px; font-weight: 800; color: #f5f2ea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.title}}</span>
+                  <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+                    <span style="{{r.pillStyle}}">{{r.statusLabel}}</span>
+                    <span style="font-size: 12px; color: #a8a094">{{r.progress}}</span>
+                    <sc-if value="{{r.overdue}}" hint-placeholder-val="{{false}}">
+                      <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 800; color: #f3a57f; background: rgba(232,135,90,0.16); border-radius: 999px; padding: 2px 8px">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"></path><path d="M12 10v5"></path><path d="M12 18h.01"></path></svg>
+                        Atrasado
+                      </span>
+                    </sc-if>
+                  </span>
+                </span>
+              </button>
+              <div style="flex: 1 1 auto; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: center; border-radius: 10px; background: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / 12 - 1px), rgba(255,255,255,0.06) calc(100% / 12 - 1px), rgba(255,255,255,0.06) calc(100% / 12))">
+                <div aria-hidden="true" style="{{r.barStyle}}"></div>
+              </div>
+            </div>
+          </sc-for>
+          <sc-if value="{{noTopics}}" hint-placeholder-val="{{false}}">
+            <p style="margin: 8px 0 0; padding: 28px; text-align: center; border-radius: 12px; border: 1px dashed rgba(255,255,255,0.16); color: #a8a094; font-size: 15px">Nenhum assunto em {{year}} ainda. Use “+ Novo assunto” para começar.</p>
+          </sc-if>
+        </div>
+      </section>
+
+      <!-- Topic detail -->
+      <sc-if value="{{hasTopics}}" hint-placeholder-val="{{true}}">
+      <section aria-label="Detalhe do assunto" style="background: #211b16; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 22px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px">
+          <div style="flex: 1 1 280px; display: flex; flex-direction: column; gap: 4px">
+            <span style="font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #8f877b">Assunto</span>
+            <h2 style="margin: 0; font-family: 'Cinzel', serif; font-size: 26px; color: #f5f2ea">{{sel.title}}</h2>
+          </div>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #a8a094">Início
+            <select style="height: 44px; min-width: 120px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: #2a241f; color: #f5f2ea; font-size: 15px">
+              <option>{{sel.startLabel}}</option>
+            </select>
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #a8a094">Fim
+            <select style="height: 44px; min-width: 120px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: #2a241f; color: #f5f2ea; font-size: 15px">
+              <option>{{sel.endLabel}}</option>
+            </select>
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; color: #a8a094">Status
+            <select value="{{sel.status}}" onChange="{{changeStatus}}" style="height: 44px; min-width: 170px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: #2a241f; color: #f5f2ea; font-size: 15px">
+              <option value="notstarted">Não iniciado</option>
+              <option value="progress">Em andamento</option>
+              <option value="done">Concluído</option>
+              <option value="dropped">Abandonado</option>
+            </select>
+          </label>
+          <button type="button" aria-label="Apagar assunto" style="height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(232,135,90,0.4); background: transparent; color: #f3a57f; font-weight: 700; font-size: 14px; cursor: pointer">Apagar</button>
+        </div>
+
+        <sc-if value="{{sel.overdue}}" hint-placeholder-val="{{false}}">
+          <p style="margin: 0; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 10px; background: rgba(232,135,90,0.12); color: #f3a57f; font-size: 14px; font-weight: 700">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2z"></path><path d="M12 10v5"></path><path d="M12 18h.01"></path></svg>
+            O período terminou em {{sel.endLabel}} e o assunto não está Concluído nem Abandonado.
+          </p>
+        </sc-if>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 24px">
+          <!-- Subtopics -->
+          <div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; align-items: baseline; justify-content: space-between">
+              <h3 style="margin: 0; font-size: 17px; font-weight: 800">Subtemas</h3>
+              <span style="font-size: 14px; color: #a8a094">{{sel.progress}} concluídos</span>
+            </div>
+            <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+              <sc-for list="{{subs}}" as="s" hint-placeholder-count="5">
+                <li style="display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 12px; border-radius: 10px; background: #2a241f">
+                  <input type="checkbox" id="{{s.id}}" checked="{{s.done}}" onChange="{{s.toggle}}" style="width: 20px; height: 20px; accent-color: #e0b64a; cursor: pointer">
+                  <label for="{{s.id}}" style="{{s.textStyle}}">{{s.title}}</label>
+                  <button type="button" aria-label="Mover para cima" onClick="{{s.up}}" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #a8a094; font-size: 16px; cursor: pointer">↑</button>
+                  <button type="button" aria-label="Mover para baixo" onClick="{{s.down}}" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #a8a094; font-size: 16px; cursor: pointer">↓</button>
+                  <button type="button" aria-label="Remover subtema" style="width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: #8f877b; font-size: 18px; cursor: pointer">×</button>
+                </li>
+              </sc-for>
+            </ol>
+            <div style="display: flex; gap: 8px">
+              <label for="new-sub" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Novo subtema</label>
+              <input id="new-sub" type="text" placeholder="Novo subtema (ex.: Cache — DDIA cap. 5)" style="flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: #1a1511; color: #f5f2ea; font-size: 15px">
+              <button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(224,182,74,0.5); background: transparent; color: #e0b64a; font-weight: 800; cursor: pointer">Adicionar</button>
+            </div>
+          </div>
+
+          <!-- Materials -->
+          <div style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+            <h3 style="margin: 0; font-size: 17px; font-weight: 800">Materiais</h3>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+              <sc-for list="{{mats}}" as="m" hint-placeholder-count="2">
+                <li style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: #2a241f">
+                  <span style="flex: 0 0 auto; min-width: 58px; text-align: center; font-size: 12px; font-weight: 800; color: #1f1914; background: #c9b27a; border-radius: 999px; padding: 3px 10px">{{m.kind}}</span>
+                  <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="font-size: 15px; font-weight: 700; color: #f5f2ea">{{m.title}}</span>
+                    <sc-if value="{{m.hasUrl}}" hint-placeholder-val="{{true}}">
+                      <a href="{{m.url}}" target="_blank" rel="noopener noreferrer" style="font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{m.url}} ↗</a>
+                    </sc-if>
+                    <sc-if value="{{m.noUrl}}" hint-placeholder-val="{{false}}">
+                      <span style="font-size: 13px; color: #8f877b">Sem link</span>
+                    </sc-if>
+                  </span>
+                  <button type="button" aria-label="Editar material" style="height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #a8a094; font-size: 13px; font-weight: 700; cursor: pointer">Editar</button>
+                </li>
+              </sc-for>
+            </ul>
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 12px; border: 1px dashed rgba(255,255,255,0.16)">
+              <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #a8a094">Tipo
+                <select style="height: 40px; padding: 0 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: #1a1511; color: #f5f2ea; font-size: 14px">
+                  <option>Curso</option><option>Livro</option><option>Artigo</option><option>Vídeo</option><option>Outro</option>
+                </select>
+              </label>
+              <label style="flex: 1 1 160px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #a8a094">Título
+                <input type="text" style="height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: #1a1511; color: #f5f2ea; font-size: 14px">
+              </label>
+              <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: #a8a094">Link (opcional, http/https)
+                <input type="url" placeholder="https://" style="height: 40px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: #1a1511; color: #f5f2ea; font-size: 14px">
+              </label>
+              <button type="button" style="align-self: flex-end; height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(224,182,74,0.5); background: transparent; color: #e0b64a; font-weight: 800; cursor: pointer">Adicionar</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      </sc-if>
+    </sc-if>
+  </main>
+
+  <!-- Delete plan confirmation -->
+  <sc-if value="{{showDelete}}" hint-placeholder-val="{{false}}">
+    <div style="position: fixed; inset: 0; background: rgba(10,8,6,0.7); display: flex; align-items: center; justify-content: center; padding: 24px">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style="max-width: 460px; background: #211b16; border: 1px solid rgba(232,135,90,0.4); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+        <h2 id="delete-title" style="margin: 0; font-size: 20px; font-weight: 800; color: #f5f2ea">Excluir o plano de {{year}}?</h2>
+        <p style="margin: 0; color: #c9c1b3; font-size: 15px">{{deleteText}} Essa ação não pode ser desfeita.</p>
+        <div style="display: flex; justify-content: flex-end; gap: 10px">
+          <button type="button" onClick="{{cancelDelete}}" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18); background: transparent; color: #f5f2ea; font-weight: 700; cursor: pointer">Cancelar</button>
+          <button type="button" onClick="{{confirmDelete}}" style="height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #e8875a; color: #1f1914; font-weight: 800; cursor: pointer">Excluir</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <!-- Completion prompt -->
+  <sc-if value="{{showPrompt}}" hint-placeholder-val="{{false}}">
+    <div style="position: fixed; inset: 0; background: rgba(10,8,6,0.7); display: flex; align-items: center; justify-content: center; padding: 24px">
+      <div role="dialog" aria-modal="true" aria-labelledby="prompt-title" style="max-width: 440px; background: #211b16; border: 1px solid rgba(255,255,255,0.14); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+        <h2 id="prompt-title" style="margin: 0; font-size: 20px; font-weight: 800; color: #f5f2ea">Todos os subtemas foram concluídos</h2>
+        <p style="margin: 0; color: #c9c1b3; font-size: 15px">Marcar “{{sel.title}}” como Concluído?</p>
+        <div style="display: flex; justify-content: flex-end; gap: 10px">
+          <button type="button" onClick="{{dismissPrompt}}" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18); background: transparent; color: #f5f2ea; font-weight: 700; cursor: pointer">Agora não</button>
+          <button type="button" onClick="{{confirmPrompt}}" style="height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #e0b64a; color: #1f1914; font-weight: 800; cursor: pointer">Concluir</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1480}}'>
+var NAV = ['Home', 'Study', 'Architecture Lab', 'Interactive Test', 'Mind Map', 'Progress', 'Study Plan', 'Documentation', 'Profile', 'Settings'];
+var MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+var MONTHS_LONG = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+var TODAY = { year: 2026, month: 12 };
+var STATUS = {
+  notstarted: { label: 'Não iniciado', fg: '#d2cabd', bg: 'rgba(255,255,255,0.08)', bar: 'background: #6b6257' },
+  progress: { label: 'Em andamento', fg: '#a9c1e0', bg: 'rgba(106,169,224,0.16)', bar: 'background: #6aa9e0' },
+  done: { label: 'Concluído', fg: '#7fd3a8', bg: 'rgba(95,191,143,0.16)', bar: 'background: #5fbf8f' },
+  dropped: { label: 'Abandonado', fg: '#b3aa9c', bg: 'rgba(255,255,255,0.05)', bar: 'background: repeating-linear-gradient(135deg, #4a433b 0 6px, #3a342e 6px 12px)' }
+};
+function sub(t, d) { return { title: t, done: d }; }
+var PLAN_2026 = [
+  { id: 'k8s', title: 'Kubernetes', start: 2, end: 4, status: 'progress',
+    subs: [sub('Pods', true), sub('Services', true), sub('Deployments', true), sub('Ingress', false), sub('Helm', false)],
+    mats: [{ kind: 'Curso', title: 'Curso de Kubernetes (gravado)', url: 'https://example.com/curso-kubernetes' }, { kind: 'Artigo', title: 'Kubernetes Docs — Concepts', url: 'https://kubernetes.io/docs/concepts/' }] },
+  { id: 'sd', title: 'System Design', start: 3, end: 6, status: 'done',
+    subs: [sub('Cache — curso, módulo 4', true), sub('Replicação — DDIA cap. 5', true), sub('Particionamento — DDIA cap. 6', true), sub('Paralelismo', true)],
+    mats: [{ kind: 'Livro', title: 'Designing Data-Intensive Applications', url: '' }, { kind: 'Curso', title: 'Curso de System Design (gravado)', url: 'https://example.com/curso-system-design' }] },
+  { id: 'en', title: 'Inglês para entrevistas', start: 1, end: 12, status: 'progress',
+    subs: [sub('Vocabulário técnico', true), sub('Behavioral questions', true), sub('Mock interviews', true), sub('System design em inglês', false), sub('Pronúncia', false), sub('Escrita de e-mails', false)],
+    mats: [{ kind: 'Vídeo', title: 'Série de mock interviews', url: 'https://example.com/mock-interviews' }] },
+  { id: 'go', title: 'Concorrência em Go', start: 8, end: 10, status: 'dropped',
+    subs: [sub('Goroutines e channels', true), sub('sync e mutex', false), sub('Padrões de pipeline', false), sub('context', false)],
+    mats: [{ kind: 'Livro', title: 'Concurrency in Go', url: '' }] },
+  { id: 'obs', title: 'Observabilidade', start: 11, end: 12, status: 'notstarted',
+    subs: [sub('Logs estruturados', false), sub('Métricas', false), sub('Traces', false)],
+    mats: [{ kind: 'Artigo', title: 'OpenTelemetry — Documentation', url: 'https://opentelemetry.io/docs/' }] }
+];
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { year: 2026, selected: 'k8s', prompt: false, confirmDelete: false, plans: { 2026: JSON.parse(JSON.stringify(PLAN_2026)) } };
+  }
+
+  update(id, fn) {
+    var year = this.state.year;
+    var topics = this.state.plans[year].map(function (t) {
+      if (t.id !== id) return t;
+      var c = JSON.parse(JSON.stringify(t));
+      fn(c);
+      return c;
+    });
+    var plans = Object.assign({}, this.state.plans);
+    plans[year] = topics;
+    this.setState({ plans: plans });
+    return topics.filter(function (t) { return t.id === id; })[0];
+  }
+
+  overdue(t) {
+    var ended = this.state.year < TODAY.year || (this.state.year === TODAY.year && t.end < TODAY.month);
+    return ended && t.status !== 'done' && t.status !== 'dropped';
+  }
+
+  renderVals() {
+    var self = this;
+    var st = this.state;
+    var topicsOfYear = st.plans[st.year];
+    var hasPlan = !!topicsOfYear;
+    var allTopics = topicsOfYear || [];
+    var nav = NAV.map(function (label) {
+      var active = label === 'Study Plan';
+      return { label: label, style: 'display: block; text-decoration: none; padding: 11px 14px; border-radius: 10px; font-size: 15px; font-weight: ' + (active ? '800' : '600') + '; color: ' + (active ? '#1f1914' : '#c9c1b3') + '; background: ' + (active ? '#e0b64a' : 'transparent') };
+    });
+    var months = MONTHS.map(function (m, i) {
+      var now = st.year === TODAY.year && i + 1 === TODAY.month;
+      return { label: now ? m + ' · hoje' : m, style: 'text-align: center; font-size: 12px; font-weight: 800; padding: 4px 0; border-radius: 6px; color: ' + (now ? '#1f1914' : '#8f877b') + '; background: ' + (now ? '#e0b64a' : 'transparent') };
+    });
+    var legend = ['notstarted', 'progress', 'done', 'dropped'].map(function (k) {
+      return { label: STATUS[k].label, swatch: 'display: inline-block; width: 14px; height: 10px; border-radius: 3px; ' + STATUS[k].bar };
+    }).concat([{ label: 'Atrasado', swatch: 'display: inline-block; width: 14px; height: 10px; border-radius: 3px; background: #6aa9e0; box-shadow: inset 0 0 0 2px #f3a57f' }]);
+    var sorted = allTopics.slice().sort(function (a, b) { return a.start - b.start; });
+    var rows = sorted.map(function (t) {
+      var s = STATUS[t.status];
+      var od = self.overdue(t);
+      var on = t.id === st.selected;
+      var done = t.subs.filter(function (x) { return x.done; }).length;
+      return {
+        title: t.title, statusLabel: s.label, overdue: od, selected: on ? 'true' : 'false',
+        progress: done + '/' + t.subs.length + ' subtemas',
+        pick: function () { self.setState({ selected: t.id }); },
+        labelStyle: 'flex: 0 0 280px; min-height: 60px; box-sizing: border-box; text-align: left; padding: 8px 12px; border-radius: 10px; cursor: pointer; color: inherit; border: 1px solid ' + (on ? 'rgba(224,182,74,0.7)' : 'transparent') + '; background: ' + (on ? '#2a241f' : 'transparent'),
+        pillStyle: 'font-size: 12px; font-weight: 800; border-radius: 999px; padding: 2px 8px; color: ' + s.fg + '; background: ' + s.bg,
+        barStyle: 'grid-column: ' + t.start + ' / ' + (t.end + 1) + '; height: 22px; margin: 0 3px; border-radius: 7px; ' + s.bar + (od ? '; box-shadow: inset 0 0 0 2px #f3a57f' : '') + (on ? '; outline: 2px solid #e0b64a; outline-offset: 2px' : '')
+      };
+    });
+    var t = allTopics.filter(function (x) { return x.id === st.selected; })[0] || allTopics[0] || { id: '-', title: '', start: 1, end: 1, status: 'notstarted', subs: [], mats: [] };
+    var doneCount = t.subs.filter(function (x) { return x.done; }).length;
+    var subs = t.subs.map(function (s, i) {
+      return {
+        id: 'sub-' + t.id + '-' + i, title: s.title, done: s.done,
+        textStyle: 'flex: 1 1 auto; min-width: 0; font-size: 15px; cursor: pointer; color: ' + (s.done ? '#8f877b' : '#f5f2ea') + '; text-decoration: ' + (s.done ? 'line-through' : 'none'),
+        toggle: function () {
+          var next = self.update(t.id, function (c) { c.subs[i].done = !c.subs[i].done; });
+          var complete = next.subs.every(function (x) { return x.done; });
+          if (!s.done && complete && (next.status === 'notstarted' || next.status === 'progress')) self.setState({ prompt: true });
+        },
+        up: function () { if (i > 0) self.update(t.id, function (c) { var x = c.subs[i]; c.subs[i] = c.subs[i - 1]; c.subs[i - 1] = x; }); },
+        down: function () { if (i < t.subs.length - 1) self.update(t.id, function (c) { var x = c.subs[i]; c.subs[i] = c.subs[i + 1]; c.subs[i + 1] = x; }); }
+      };
+    });
+    var mats = t.mats.map(function (m) { return { kind: m.kind, title: m.title, url: m.url, hasUrl: !!m.url, noUrl: !m.url }; });
+    return {
+      nav: nav, months: months, legend: legend, rows: rows, subs: subs, mats: mats,
+      year: st.year, hasPlan: hasPlan, noPlan: !hasPlan, showPrompt: st.prompt && hasPlan,
+      hasTopics: allTopics.length > 0, noTopics: hasPlan && allTopics.length === 0,
+      showDelete: st.confirmDelete && hasPlan,
+      deleteText: allTopics.length === 1 ? 'O plano e seu 1 assunto, com subtemas e materiais, serão apagados.' : 'O plano e seus ' + allTopics.length + ' assuntos, com subtemas e materiais, serão apagados.',
+      askDelete: function () { self.setState({ confirmDelete: true }); },
+      cancelDelete: function () { self.setState({ confirmDelete: false }); },
+      confirmDelete: function () { var plans = Object.assign({}, st.plans); delete plans[st.year]; self.setState({ plans: plans, confirmDelete: false }); },
+      createPlan: function () { var plans = Object.assign({}, st.plans); plans[st.year] = []; self.setState({ plans: plans }); },
+      sel: { title: t.title, status: t.status, overdue: self.overdue(t), progress: doneCount + '/' + t.subs.length, startLabel: MONTHS_LONG[t.start - 1] + '/' + st.year, endLabel: MONTHS_LONG[t.end - 1] + '/' + st.year },
+      prevYear: function () { self.setState({ year: st.year - 1, prompt: false, confirmDelete: false }); },
+      nextYear: function () { self.setState({ year: st.year + 1, prompt: false, confirmDelete: false }); },
+      changeStatus: function (e) { var v = e.target.value; self.update(t.id, function (c) { c.status = v; }); },
+      dismissPrompt: function () { self.setState({ prompt: false }); },
+      confirmPrompt: function () { self.update(t.id, function (c) { c.status = 'done'; }); self.setState({ prompt: false }); }
+    };
+  }
+}
+</script>
+</body>
+</html>
