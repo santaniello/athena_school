@@ -7,8 +7,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 )
@@ -27,7 +29,37 @@ import (
 // colliding connection; the busy_timeout PRAGMA is an extra safety net for
 // any lock briefly held by something outside this pool (e.g. a read while
 // a migration is still applying elsewhere).
-func Open(path string) (*sql.DB, error) {
+func Open(path string, options ...OpenOption) (*sql.DB, error) {
+	config := openConfig{logger: slog.New(slog.DiscardHandler)}
+	for _, option := range options {
+		option(&config)
+	}
+	started := time.Now()
+	config.logger.Info("opening database")
+	db, err := open(path)
+	if err != nil {
+		config.logger.Error("opening database failed", "error", err)
+		return nil, err
+	}
+	config.logger.Info("database ready", "migrations", len(migrations), "duration_ms", time.Since(started).Milliseconds())
+	return db, nil
+}
+
+type openConfig struct{ logger *slog.Logger }
+
+// OpenOption customizes Open.
+type OpenOption func(*openConfig)
+
+// WithOpenLogger records the initialization of the database, migrations included, in logger.
+func WithOpenLogger(logger *slog.Logger) OpenOption {
+	return func(c *openConfig) {
+		if logger != nil {
+			c.logger = logger
+		}
+	}
+}
+
+func open(path string) (*sql.DB, error) {
 	// foreign_keys is set via the DSN, not a post-open Exec, because PRAGMAs
 	// are per-connection in SQLite: an Exec only configures whichever
 	// physical connection happens to service that one call, and

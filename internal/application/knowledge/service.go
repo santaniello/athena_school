@@ -4,8 +4,10 @@ package knowledge
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 )
@@ -51,6 +53,7 @@ type Service struct {
 	store      domainknowledge.VectorStore
 	index      IndexGuard
 	thresholds domainknowledge.RetrievalThresholds
+	logger     *slog.Logger
 }
 
 // NewService creates the knowledge service.
@@ -62,12 +65,28 @@ func NewService(
 	store domainknowledge.VectorStore,
 	index IndexGuard,
 	thresholds domainknowledge.RetrievalThresholds,
+	options ...Option,
 ) *Service {
-	return &Service{
+	service := &Service{
 		items: items, llm: llm, chunks: chunks, tx: tx,
 		store: store, index: index, thresholds: thresholds,
 	}
+	for _, option := range options {
+		option(service)
+	}
+	return service
 }
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithLogger injects the module-scoped logger. Without it the service logs nothing.
+func WithLogger(logger *slog.Logger) Option {
+	return func(s *Service) { s.logger = logger }
+}
+
+// events returns the service logger, never nil.
+func (s *Service) events() *slog.Logger { return oplog.Safe(s.logger) }
 
 // reconcileContext returns a short-lived context for post-commit VectorStore
 // reconciliation (Add/Remove), independent of the original request context.

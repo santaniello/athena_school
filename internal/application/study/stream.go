@@ -2,8 +2,8 @@ package study
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -122,7 +122,7 @@ func (s *Service) streamAndPersist(
 		// Best effort: a missed offer is a normal reply and the user can ask
 		// again, but the failure is logged so it can be diagnosed.
 		if err := s.offers.CreateOffer(ctx, sessionID, assistantMessage.ID, offered); err != nil {
-			log.Printf("study: creating %s offer for session %s: %v", offered, sessionID, err)
+			s.events().Warn("creating offer failed", "operation", "create_offer", "offer_kind", offered, "session_id", sessionID, "error", err)
 		}
 	}
 
@@ -163,13 +163,16 @@ func (s *Service) resolveContextLengthInBackground(
 	ctx context.Context, sessionID, model string, snapshot domainstudy.ContextUsage,
 	onContext ContextCallback, onContextUnavailable ContextUnavailableCallback,
 ) {
-	go func() {
+	s.Tracer().Go("resolve_context_length", func() error {
 		length, err := s.catalog.RefreshContextLength(ctx, model)
 		if err != nil || length <= 0 {
 			if onContextUnavailable != nil {
 				onContextUnavailable(unavailableContextMessage)
 			}
-			return
+			if err == nil {
+				err = errors.New("study: the model's context length is unknown")
+			}
+			return err
 		}
 
 		var newUsage domainstudy.ContextUsage
@@ -187,8 +190,9 @@ func (s *Service) resolveContextLengthInBackground(
 			return s.sessions.UpdateContext(ctx, sessionID, newUsage)
 		})
 		if txErr != nil || !applied {
-			return
+			return txErr
 		}
 		emitContextTransition(snapshot, newUsage, onContext)
-	}()
+		return nil
+	}, "session_id", sessionID)
 }

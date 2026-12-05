@@ -3,7 +3,6 @@ package study
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"unicode/utf8"
 
@@ -153,7 +152,7 @@ func (s *Service) exerciseFeedbackContext(ctx context.Context, sessionID, source
 	}
 	feedback, err := s.feedback.SessionExerciseFeedback(ctx, sessionID)
 	if err != nil {
-		log.Printf("study: reading exercise feedback for session %s: %v", sessionID, err)
+		s.events().Warn("reading exercise feedback failed", "session_id", sessionID, "error", err)
 		return domainllm.Message{}, false
 	}
 	return buildExerciseFeedbackContext(feedback, sourceMode)

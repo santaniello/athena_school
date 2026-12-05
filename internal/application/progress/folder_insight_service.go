@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 
 	domainprogress "github.com/santaniello/athena/internal/domain/progress"
 )
@@ -88,12 +87,12 @@ func (s *Service) GetFolderInsight(ctx context.Context, folderID string) (domain
 		return view, nil
 	}
 	if err != nil {
-		log.Printf("progress: insight of folder %s unavailable: %v", folderID, err)
+		s.events().Warn("folder insight unavailable", "operation", "folder_insight", "folder_id", folderID, "error", err)
 		return view, nil
 	}
 	language, err := s.insights.language.AssistantLanguage(ctx)
 	if err != nil {
-		log.Printf("progress: insight of folder %s unavailable: %v", folderID, err)
+		s.events().Warn("folder insight unavailable", "operation", "folder_insight", "folder_id", folderID, "error", err)
 		return view, nil
 	}
 	view.Current = &stored

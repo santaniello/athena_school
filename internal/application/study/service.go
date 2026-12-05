@@ -6,7 +6,9 @@ package study
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainfolder "github.com/santaniello/athena/internal/domain/folder"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
@@ -42,6 +44,7 @@ type KnowledgeCascade interface {
 // domain/study never imports domain/knowledge itself; this is the layer
 // that composes the two, both here and in Resume's MessageWithSources.
 type Service struct {
+	oplog.Traced
 	sessions       domainstudy.SessionRepository
 	messages       domainstudy.MessageRepository
 	llm            domainllm.Provider
@@ -62,6 +65,7 @@ type Service struct {
 	concepts       domainstudy.ConceptStateRepository
 	evidence       domainstudy.EvidenceRepository
 	inFlight       *inFlightCoordinator
+	logger         *slog.Logger
 }
 
 // NewService creates a Service backed by the given ports.

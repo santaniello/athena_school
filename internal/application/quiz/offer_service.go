@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	"github.com/santaniello/athena/internal/application/sessionlock"
 	domainquiz "github.com/santaniello/athena/internal/domain/quiz"
 )
@@ -18,6 +19,7 @@ import (
 // declining deletes the offer. See
 // specs/phases/phase-03-architecture-lab/23-interactive-quiz-chat-offer.md.
 type OfferService struct {
+	oplog.Traced
 	offers    domainquiz.OfferRepository
 	quizzes   domainquiz.Repository
 	generator Generator
@@ -99,7 +101,8 @@ func (s *OfferService) Decline(ctx context.Context, offerID string) error {
 // for a quiz already linked to the message, which a previous accept left
 // behind if the app closed before the offer was deleted, so no duplicate
 // appears. A failure leaves the offer pending.
-func (s *OfferService) Accept(ctx context.Context, offerID string, spec domainquiz.Spec) (domainquiz.Summary, error) {
+func (s *OfferService) Accept(ctx context.Context, offerID string, spec domainquiz.Spec) (_ domainquiz.Summary, err error) {
+	defer s.Tracer().Begin("accept_quiz_offer", "offer_id", offerID)(&err)
 	first, err := s.offers.Get(ctx, offerID)
 	if err != nil {
 		return domainquiz.Summary{}, fmt.Errorf("quiz: reading offer: %w", err)

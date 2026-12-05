@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -17,15 +17,10 @@ import (
 	knowledgemocks "github.com/santaniello/athena/internal/domain/knowledge/mocks"
 )
 
-// captureLog redirects the standard logger into the returned buffer for the
-// duration of the test.
-func captureLog(t *testing.T) *bytes.Buffer {
-	t.Helper()
+// capturedLogger returns a logger writing into the returned buffer.
+func capturedLogger() (*slog.Logger, *bytes.Buffer) {
 	var buffer bytes.Buffer
-	previous := log.Writer()
-	log.SetOutput(&buffer)
-	t.Cleanup(func() { log.SetOutput(previous) })
-	return &buffer
+	return slog.New(slog.NewTextHandler(&buffer, nil)), &buffer
 }
 
 func TestListSources_returnsTheRepositorysSessionSources(t *testing.T) {
@@ -208,7 +203,8 @@ func TestRemoveSource_evictionFails_isLoggedNotReturned(t *testing.T) {
 	tx := ingestmocks.NewMockTransactor(t)
 	runWithinTx(tx)
 	service := newTestService(chunks, ingestedFiles, items, documents, nil, tx, store, passingIndexGuard(t))
-	logged := captureLog(t)
+	logger, logged := capturedLogger()
+	service.logger = logger
 
 	// When removing it
 	err := service.RemoveSource(ctx, testSessionID, "item-1")
@@ -216,5 +212,6 @@ func TestRemoveSource_evictionFails_isLoggedNotReturned(t *testing.T) {
 	// Then the durable delete is reported as a success, and the eviction
 	// failure only reaches the log
 	require.NoError(t, err)
-	assert.Contains(t, logged.String(), "item-1")
+	assert.Contains(t, logged.String(), "item_id=item-1")
+	assert.Contains(t, logged.String(), "index unavailable")
 }

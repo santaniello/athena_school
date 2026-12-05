@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/santaniello/athena/internal/application/llmprompt"
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 	domainmindmap "github.com/santaniello/athena/internal/domain/mindmap"
 )
@@ -16,6 +17,7 @@ import (
 // GenerationService writes a mind map from a studied session with one model
 // call. See specs/phases/phase-03-architecture-lab/24-mind-map.md.
 type GenerationService struct {
+	oplog.Traced
 	sessions SessionReader
 	contexts generationContextBuilder
 	llm      domainllm.Provider
@@ -65,7 +67,8 @@ func (s *GenerationService) GenerateForMessage(ctx context.Context, sessionID, m
 // creation time. Edits the user made by hand are lost. A failure leaves the
 // stored map untouched. It returns domainmindmap.ErrMindMapNotFound for an
 // unknown map.
-func (s *GenerationService) Regenerate(ctx context.Context, id string) (domainmindmap.MindMap, error) {
+func (s *GenerationService) Regenerate(ctx context.Context, id string) (_ domainmindmap.MindMap, err error) {
+	defer s.Tracer().Begin("regenerate_mind_map", "mind_map_id", id)(&err)
 	current, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return domainmindmap.MindMap{}, fmt.Errorf("mindmap: reading mind map: %w", err)
@@ -88,7 +91,8 @@ func (s *GenerationService) Regenerate(ctx context.Context, id string) (domainmi
 	return current, nil
 }
 
-func (s *GenerationService) generate(ctx context.Context, sessionID, messageID string) (domainmindmap.MindMap, error) {
+func (s *GenerationService) generate(ctx context.Context, sessionID, messageID string) (_ domainmindmap.MindMap, err error) {
+	defer s.Tracer().Begin("generate_mind_map", "session_id", sessionID)(&err)
 	drawn, err := s.draw(ctx, sessionID)
 	if err != nil {
 		return domainmindmap.MindMap{}, err

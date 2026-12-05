@@ -47,7 +47,8 @@ func (s *Service) SendMessage(
 	onContext ContextCallback,
 	onContextUnavailable ContextUnavailableCallback,
 	options ...SendOption,
-) error {
+) (err error) {
+	defer s.Tracer().Begin("send_message", "session_id", sessionID)(&err)
 	if !isValidSourceMode(sourceMode) {
 		return domainknowledge.ErrInvalidSourceMode
 	}
@@ -97,7 +98,7 @@ func (s *Service) SendMessage(
 	var priorContext, newContext domainstudy.ContextUsage
 	var sessionGoal string
 	var archLabEnabled bool
-	err := s.tx.WithinTx(ctx, func(ctx context.Context) error {
+	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
 		session, err := s.sessions.GetByID(ctx, sessionID)
 		if err != nil {
 			return err

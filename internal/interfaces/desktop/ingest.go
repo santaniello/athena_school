@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -75,7 +74,7 @@ func toIngestProgressResult(p ingest.Progress) IngestProgressResult {
 	}
 }
 
-func toIngestSummaryResult(s ingest.Summary) IngestSummaryResult {
+func (a *App) toIngestSummaryResult(s ingest.Summary) IngestSummaryResult {
 	failures := make([]IngestFailureResult, len(s.Failures))
 	for i, f := range s.Failures {
 		failures[i] = IngestFailureResult{Path: f.Path, Reason: f.Reason}
@@ -83,7 +82,7 @@ func toIngestSummaryResult(s ingest.Summary) IngestSummaryResult {
 	indexWarnings := make([]IngestFailureResult, len(s.IndexWarnings))
 	for i, w := range s.IndexWarnings {
 		indexWarnings[i] = IngestFailureResult{Path: w.Path, Reason: w.Reason}
-		log.Printf("knowledge index: reconciling imported file %q: %s", w.Path, w.Reason)
+		a.events().Warn("reconciling imported file with the index failed", "operation", "import_note", "path", w.Path, "reason", w.Reason)
 	}
 	return IngestSummaryResult{
 		FilesScanned:  s.FilesScanned,
@@ -133,7 +132,7 @@ func (a *App) ImportFile(sessionID, selectedPath string) error {
 	}
 	defer func() {
 		if closeErr := root.Close(); closeErr != nil {
-			log.Printf("closing note import root %q: %v", dir, closeErr)
+			a.events().Warn("closing note import root failed", "operation", "import_note", "dir", dir, "error", closeErr)
 		}
 	}()
 
@@ -152,7 +151,7 @@ func (a *App) ImportFile(sessionID, selectedPath string) error {
 		a.emit(a.ctx, eventIngestError, err.Error())
 		return err
 	}
-	a.emit(a.ctx, eventIngestDone, toIngestSummaryResult(summary))
+	a.emit(a.ctx, eventIngestDone, a.toIngestSummaryResult(summary))
 	return nil
 }
 
@@ -263,7 +262,7 @@ func (a *App) PreviewImport(sessionID, selectedPath string) (ImportPreviewResult
 	}
 	defer func() {
 		if closeErr := root.Close(); closeErr != nil {
-			log.Printf("closing note preview root %q: %v", dir, closeErr)
+			a.events().Warn("closing note preview root failed", "operation", "preview_note", "dir", dir, "error", closeErr)
 		}
 	}()
 
@@ -300,7 +299,7 @@ func (a *App) ConfirmImport(sessionID, selectedPath, approvedContent string) err
 	}
 	defer func() {
 		if closeErr := root.Close(); closeErr != nil {
-			log.Printf("closing note confirm root %q: %v", dir, closeErr)
+			a.events().Warn("closing note confirm root failed", "operation", "confirm_note", "dir", dir, "error", closeErr)
 		}
 	}()
 
@@ -315,7 +314,7 @@ func (a *App) ConfirmImport(sessionID, selectedPath, approvedContent string) err
 		a.emit(a.ctx, eventIngestError, err.Error())
 		return err
 	}
-	a.emit(a.ctx, eventIngestDone, toIngestSummaryResult(summary))
+	a.emit(a.ctx, eventIngestDone, a.toIngestSummaryResult(summary))
 	return nil
 }
 
@@ -351,7 +350,7 @@ func (a *App) ConfirmLinkImport(sessionID, rawURL, approvedContent string) error
 		a.emit(a.ctx, eventIngestError, err.Error())
 		return err
 	}
-	a.emit(a.ctx, eventIngestDone, toIngestSummaryResult(summary))
+	a.emit(a.ctx, eventIngestDone, a.toIngestSummaryResult(summary))
 	return nil
 }
 

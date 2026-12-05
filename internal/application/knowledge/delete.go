@@ -2,7 +2,6 @@ package knowledge
 
 import (
 	"context"
-	"log"
 )
 
 // DeleteSessionsWithKnowledge runs deleteSessions — which must delete every
@@ -49,7 +48,7 @@ func (s *Service) DeleteSessionsWithKnowledge(
 	reconcileCtx, cancel := reconcileContext()
 	defer cancel()
 	if err := s.store.Remove(reconcileCtx, chunkIDs); err != nil {
-		log.Printf("knowledge index: evicting chunks of deleted sessions: %v", err)
+		s.events().Warn("evicting chunks of deleted sessions failed", "operation", "delete_sessions", "error", err)
 	}
 	return nil
 }

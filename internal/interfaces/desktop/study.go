@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"errors"
-	"log"
 	"time"
 
 	applicationstudy "github.com/santaniello/athena/internal/application/study"
@@ -149,7 +148,7 @@ func (a *App) compactionHooks(sessionID string) applicationstudy.CompactionHooks
 			})
 		},
 		OnFailed: func(err error) {
-			log.Printf("study compaction for session %q failed: %v", sessionID, err)
+			a.events().Warn("study compaction failed", "operation", "compact_context", "session_id", sessionID, "error", err)
 			a.emit(a.ctx, eventStudyCompactionFailed, StudyCompactionFailedEvent{
 				SessionID: sessionID, Reason: compactionFailureReason(err),
 			})

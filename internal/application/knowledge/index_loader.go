@@ -2,9 +2,10 @@ package knowledge
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"sync"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 )
@@ -24,6 +25,7 @@ type IndexLoader struct {
 	chunks         domainknowledge.ChunkRepository
 	store          domainknowledge.VectorStore
 	embeddingModel domainllm.EmbeddingModelSource
+	logger         *slog.Logger
 
 	mu     sync.Mutex
 	status domainknowledge.IndexStatus
@@ -47,14 +49,30 @@ type IndexLoader struct {
 // picked up by the next Retry (spec 2.31, decision 12).
 func NewIndexLoader(
 	chunks domainknowledge.ChunkRepository, store domainknowledge.VectorStore, embeddingModel domainllm.EmbeddingModelSource,
+	options ...IndexLoaderOption,
 ) *IndexLoader {
-	return &IndexLoader{
+	loader := &IndexLoader{
 		chunks:         chunks,
 		store:          store,
 		embeddingModel: embeddingModel,
 		status:         domainknowledge.IndexStatus{State: domainknowledge.IndexStateLoading},
 	}
+	for _, option := range options {
+		option(loader)
+	}
+	return loader
 }
+
+// IndexLoaderOption configures an IndexLoader.
+type IndexLoaderOption func(*IndexLoader)
+
+// WithIndexLoaderLogger injects the module-scoped logger. Without it the loader logs nothing.
+func WithIndexLoaderLogger(logger *slog.Logger) IndexLoaderOption {
+	return func(l *IndexLoader) { l.logger = logger }
+}
+
+// events returns the loader logger, never nil.
+func (l *IndexLoader) events() *slog.Logger { return oplog.Safe(l.logger) }
 
 // Status returns the coordinator's current lifecycle snapshot.
 func (l *IndexLoader) Status() domainknowledge.IndexStatus {
@@ -160,7 +178,7 @@ func (l *IndexLoader) reload(ctx context.Context) domainknowledge.IndexStatus {
 func (l *IndexLoader) doReload(ctx context.Context) domainknowledge.IndexStatus {
 	result, err := l.chunks.ListCurrent(ctx, l.embeddingModel.EmbeddingModel())
 	if err != nil {
-		log.Printf("knowledge index: loading current chunks: %v", err)
+		l.events().Error("loading current chunks failed", "operation", "load_index", "error", err)
 		return domainknowledge.IndexStatus{
 			State:     domainknowledge.IndexStateFailed,
 			LastError: "Could not load the knowledge index from the database.",
@@ -181,7 +199,7 @@ func (l *IndexLoader) doReload(ctx context.Context) domainknowledge.IndexStatus 
 	}
 
 	if err := l.store.ReplaceAll(ctx, valid); err != nil {
-		log.Printf("knowledge index: publishing snapshot: %v", err)
+		l.events().Error("publishing index snapshot failed", "operation", "load_index", "error", err)
 		return domainknowledge.IndexStatus{
 			State:     domainknowledge.IndexStateFailed,
 			LastError: "Could not publish the loaded knowledge index.",

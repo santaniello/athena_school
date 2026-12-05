@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"context"
+	"log/slog"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -12,6 +13,7 @@ import (
 	applicationingest "github.com/santaniello/athena/internal/application/ingest"
 	applicationknowledge "github.com/santaniello/athena/internal/application/knowledge"
 	"github.com/santaniello/athena/internal/application/onboarding"
+	"github.com/santaniello/athena/internal/application/oplog"
 	applicationreset "github.com/santaniello/athena/internal/application/reset"
 	"github.com/santaniello/athena/internal/application/settings"
 	"github.com/santaniello/athena/internal/application/study"
@@ -61,7 +63,7 @@ type App struct {
 	mindMapGeneration generationSlot
 	// challengeGeneration lets one challenge generation run at a time, and be cancelled.
 	challengeGeneration generationSlot
-	// emit defaults to wailsruntime.EventsEmit, which calls log.Fatal (i.e.
+	// emit defaults to wailsruntime.EventsEmit, which calls the standard log.Fatal (i.e.
 	// os.Exit) when a.ctx was never produced by the real Wails runtime —
 	// exactly the case in tests, which use context.Background(). Tests
 	// override this field with a fake to observe emitted events safely.
@@ -79,7 +81,12 @@ type App struct {
 	// a fake to observe that ResetLocalData triggers a reload without a
 	// real Wails runtime.
 	reloadApp func(ctx context.Context)
+	// logger is the module-scoped logger; nil logs nothing.
+	logger *slog.Logger
 }
+
+// events returns the app logger, never nil.
+func (a *App) events() *slog.Logger { return oplog.Safe(a.logger) }
 
 // NewApp creates a new App instance backed by the given onboarding
 // service, profile store, config store, study service, folder service,

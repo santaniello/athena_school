@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	"github.com/santaniello/athena/internal/application/sessionlock"
 	domainmindmap "github.com/santaniello/athena/internal/domain/mindmap"
 )
@@ -29,6 +30,7 @@ var _ Generator = (*GenerationService)(nil)
 // message; declining deletes the offer. See
 // specs/phases/phase-03-architecture-lab/24-mind-map.md.
 type OfferService struct {
+	oplog.Traced
 	offers    domainmindmap.OfferRepository
 	mindMaps  domainmindmap.Repository
 	generator Generator
@@ -110,7 +112,8 @@ func (s *OfferService) Decline(ctx context.Context, offerID string) error {
 // the message, which a previous accept left behind if the app closed before the
 // offer was deleted, so no duplicate appears. A failure leaves the offer
 // pending.
-func (s *OfferService) Accept(ctx context.Context, offerID string) (domainmindmap.Summary, error) {
+func (s *OfferService) Accept(ctx context.Context, offerID string) (_ domainmindmap.Summary, err error) {
+	defer s.Tracer().Begin("accept_mind_map_offer", "offer_id", offerID)(&err)
 	first, err := s.offers.Get(ctx, offerID)
 	if err != nil {
 		return domainmindmap.Summary{}, fmt.Errorf("mindmap: reading offer: %w", err)

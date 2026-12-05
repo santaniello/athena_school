@@ -2,8 +2,10 @@ package ingest
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 	"github.com/santaniello/athena/internal/domain/web"
@@ -48,6 +50,7 @@ type Service struct {
 	// models reports the embedding model currently in effect; nil means the
 	// built-in default (tests build a Service literal without it).
 	models domainllm.EmbeddingModelSource
+	logger *slog.Logger
 }
 
 // Option customizes a Service at construction.
@@ -58,6 +61,14 @@ type Option func(*Service)
 func WithModelResolver(models domainllm.EmbeddingModelSource) Option {
 	return func(s *Service) { s.models = models }
 }
+
+// WithLogger injects the module-scoped logger. Without it the service logs nothing.
+func WithLogger(logger *slog.Logger) Option {
+	return func(s *Service) { s.logger = logger }
+}
+
+// events returns the service logger, never nil.
+func (s *Service) events() *slog.Logger { return oplog.Safe(s.logger) }
 
 // embeddingModel returns the embedding model currently in effect.
 func (s *Service) embeddingModel() string {

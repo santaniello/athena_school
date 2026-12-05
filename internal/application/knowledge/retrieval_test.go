@@ -402,14 +402,18 @@ func TestRetrieve_dropsOrphanedChunk_keepingOtherSurvivors(t *testing.T) {
 	items := knowledgemocks.NewMockRepository(t)
 	items.EXPECT().GetByID(mock.Anything, "item-1").Return(domainknowledge.Item{ID: "item-1", Concept: "Channels"}, nil).Once()
 	items.EXPECT().GetByID(mock.Anything, "item-missing").Return(domainknowledge.Item{}, domainknowledge.ErrItemNotFound).Once()
-	service := NewService(items, llm, nil, nil, store, guard, defaultThresholds(t))
+	logger, logged := capturedLogger()
+	service := NewService(items, llm, nil, nil, store, guard, defaultThresholds(t), WithLogger(logger))
 
 	// When retrieving
 	result, err := service.Retrieve(context.Background(), "session-1", []string{"query"})
 
 	// Then only the valid chunk survives, with its metadata and Source
-	// intact — not just its ChunkID
+	// intact — not just its ChunkID, and the dropped chunk is a WARN
 	require.NoError(t, err)
+	assert.Contains(t, logged.String(), "level=WARN")
+	assert.Contains(t, logged.String(), "chunk_id=chunk-orphan")
+	assert.Contains(t, logged.String(), "item_id=item-missing")
 	require.Len(t, result.Chunks, 1)
 	require.Equal(t, "chunk-valid", result.Chunks[0].Chunk.ID)
 	require.Len(t, result.Sources, 1)

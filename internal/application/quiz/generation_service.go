@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 	domainquiz "github.com/santaniello/athena/internal/domain/quiz"
 )
@@ -16,6 +17,7 @@ import (
 // GenerationService writes a quiz from a studied session with one model call.
 // See specs/phases/phase-03-architecture-lab/21-interactive-quiz-core.md.
 type GenerationService struct {
+	oplog.Traced
 	sessions SessionReader
 	contexts generationContextBuilder
 	llm      domainllm.Provider
@@ -62,7 +64,8 @@ func (s *GenerationService) GenerateForMessage(ctx context.Context, sessionID, m
 	return s.generate(ctx, sessionID, messageID, spec)
 }
 
-func (s *GenerationService) generate(ctx context.Context, sessionID, messageID string, spec domainquiz.Spec) (domainquiz.Quiz, error) {
+func (s *GenerationService) generate(ctx context.Context, sessionID, messageID string, spec domainquiz.Spec) (_ domainquiz.Quiz, err error) {
+	defer s.Tracer().Begin("generate_quiz", "session_id", sessionID)(&err)
 	spec = spec.Normalized()
 	if err := spec.Validate(); err != nil {
 		return domainquiz.Quiz{}, err

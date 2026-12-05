@@ -126,7 +126,8 @@ func TestLoadInitial_fails_onRepositoryError_becomesFailedWithNoSnapshot(t *test
 	store := knowledgemocks.NewMockVectorStore(t)
 	boom := errors.New("disk full")
 	chunks.EXPECT().ListCurrent(ctx, testEmbeddingModel).Return(domainknowledge.ChunkLoadResult{}, boom).Once()
-	loader := NewIndexLoader(chunks, store, domainllm.FixedEmbeddingModel(testEmbeddingModel))
+	logger, logged := capturedLogger()
+	loader := NewIndexLoader(chunks, store, domainllm.FixedEmbeddingModel(testEmbeddingModel), WithIndexLoaderLogger(logger))
 
 	// When the initial load runs
 	loader.LoadInitial(ctx)
@@ -141,6 +142,9 @@ func TestLoadInitial_fails_onRepositoryError_becomesFailedWithNoSnapshot(t *test
 	assert.NotEmpty(t, status.LastError)
 	assert.NotContains(t, status.LastError, "disk full")
 	assert.NoError(t, loader.CheckMutationAllowed())
+	assert.Contains(t, logged.String(), "level=ERROR")
+	assert.Contains(t, logged.String(), "loading current chunks failed")
+	assert.Contains(t, logged.String(), "disk full")
 }
 
 func TestLoadInitial_fails_onStorePublishError_becomesFailed(t *testing.T) {

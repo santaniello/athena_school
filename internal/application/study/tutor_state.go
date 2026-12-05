@@ -2,7 +2,6 @@ package study
 
 import (
 	"context"
-	"log"
 	"time"
 
 	domainstudy "github.com/santaniello/athena/internal/domain/study"
@@ -32,7 +31,7 @@ func (s *Service) recordTutorState(
 	userMessageID, replyMessageID string,
 ) {
 	if markerErr != nil {
-		log.Printf("study: tutor state of session %s: %v", sessionID, markerErr)
+		s.events().Warn("tutor state marker rejected", "session_id", sessionID, "error", markerErr)
 	}
 	if report == nil || s.concepts == nil {
 		return
@@ -48,7 +47,7 @@ func (s *Service) recordTutorState(
 		return err
 	})
 	if err != nil {
-		log.Printf("study: storing tutor state of session %s: %v", sessionID, err)
+		s.events().Warn("storing tutor state failed", "session_id", sessionID, "error", err)
 		return
 	}
 	if stored {
@@ -80,7 +79,7 @@ func (s *Service) recordEvidence(
 		return s.evidence.TrimOldest(ctx, sessionID, proof.Concept, domainstudy.MaxEvidencePerConcept)
 	})
 	if err != nil {
-		log.Printf("study: storing tutor evidence of session %s: %v", sessionID, err)
+		s.events().Warn("storing tutor evidence failed", "session_id", sessionID, "error", err)
 	}
 }
 

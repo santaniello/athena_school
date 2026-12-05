@@ -24,6 +24,7 @@ import (
 	applicationmindmap "github.com/santaniello/athena/internal/application/mindmap"
 	"github.com/santaniello/athena/internal/application/modelcatalog"
 	"github.com/santaniello/athena/internal/application/onboarding"
+	"github.com/santaniello/athena/internal/application/oplog"
 	applicationprogress "github.com/santaniello/athena/internal/application/progress"
 	applicationquiz "github.com/santaniello/athena/internal/application/quiz"
 	applicationreset "github.com/santaniello/athena/internal/application/reset"
@@ -87,17 +88,31 @@ func main() {
 	if thresholdsErr != nil {
 		lifecycle.Fatal("configuring retrieval thresholds", thresholdsErr)
 	}
-	db, err := sqlite.Open(dbPath)
+	storageLog := lifecycle.module("storage")
+	db, err := sqlite.Open(dbPath, sqlite.WithOpenLogger(storageLog))
 	if err != nil {
 		lifecycle.Fatal("opening database", err)
 	}
 	// Closed by the lifecycle before the log file, so a close error is logged
 	// whether shutdown comes from Wails OnShutdown, the defer or a fatal exit.
 	lifecycle.CloseOnShutdown(func() {
+		storageLog.Info("closing database", sqlite.PoolStats(db)...)
 		if err := db.Close(); err != nil {
-			appLog.Error("closing database failed", "error", err)
+			storageLog.Error("closing database failed", "error", err)
 		}
 	})
+
+	watchdog := oplog.NewWatchdog(
+		time.Duration(effectiveLogging.SlowOperationSeconds)*time.Second,
+		func() []any { return sqlite.PoolStats(db) },
+	)
+	tracerOf := func(module string, options ...oplog.TracerOption) *oplog.Tracer {
+		return watchdog.Tracer(lifecycle.module(module), options...)
+	}
+	archLabTracer := tracerOf("arch-lab", oplog.ExpectErrors(desktop.ExpectedExerciseError))
+	quizTracer := tracerOf("quiz", oplog.ExpectErrors(desktop.ExpectedQuizError))
+	mindMapTracer := tracerOf("mind-map", oplog.ExpectErrors(desktop.ExpectedMindMapError))
+	appTracer := tracerOf("application")
 
 	profiles := profilefile.NewStore(profilePath)
 	keyValidator := openrouter.NewValidator("")
@@ -108,7 +123,8 @@ func main() {
 	// loader and the summary window; the Settings screen updates it, so a
 	// model change applies to the next call without a restart.
 	modelResolver := domainllm.NewOverridableResolver()
-	llmClient := openrouter.NewClient("", cfg.OpenRouterKey, usageRepo, openrouter.WithModelResolver(modelResolver))
+	llmClient := openrouter.NewClient("", cfg.OpenRouterKey, usageRepo,
+		openrouter.WithModelResolver(modelResolver), openrouter.WithLogger(lifecycle.module("openrouter")))
 	settingsService := settings.NewService(configStore, llmClient, modelResolver)
 	if err := settingsService.ApplyStored(); err != nil {
 		appLog.Warn("applying stored model settings failed", "error", err)
@@ -119,10 +135,15 @@ func main() {
 	knowledgeItems := sqlite.NewKnowledgeRepository(db)
 	knowledgeChunks := sqlite.NewChunkRepository(db)
 	messageSources := sqlite.NewMessageSourceRepository(db)
-	transactor := sqlite.NewSQLTransactor(db)
+	transactor := sqlite.NewSQLTransactor(db, sqlite.WithPoolHealth(storageLog,
+		time.Duration(effectiveLogging.DBWaitWarnSeconds)*time.Second,
+		time.Duration(effectiveLogging.DBWaitTimeoutSeconds)*time.Second))
 	vectorStore := vectorstore.New()
-	indexLoader := applicationknowledge.NewIndexLoader(knowledgeChunks, vectorStore, modelResolver)
-	knowledgeService := applicationknowledge.NewService(knowledgeItems, llmClient, knowledgeChunks, transactor, vectorStore, indexLoader, retrievalThresholds)
+	knowledgeLog := lifecycle.module("application")
+	indexLoader := applicationknowledge.NewIndexLoader(knowledgeChunks, vectorStore, modelResolver,
+		applicationknowledge.WithIndexLoaderLogger(knowledgeLog))
+	knowledgeService := applicationknowledge.NewService(knowledgeItems, llmClient, knowledgeChunks, transactor, vectorStore, indexLoader, retrievalThresholds,
+		applicationknowledge.WithLogger(knowledgeLog))
 	queryEnricher := applicationknowledge.NewHydeEnricher(llmClient)
 	catalogService := modelcatalog.NewService(llmClient)
 	contextResolver := newContextResolver(catalogService, appLog)
@@ -186,6 +207,7 @@ func main() {
 	studyService := study.NewService(
 		studySessions, studyMessages, llmClient, profiles, folders, knowledgeService, transactor, contextResolver,
 		messageSources, knowledgeService, queryEnricher,
+		study.WithLogger(lifecycle.module("study-session")),
 		study.WithUsageReader(usageRepo),
 		study.WithSummarizer(study.NewSummarizer(llmClient, profiles, study.WithSummaryModelWindow(summaryWindow))),
 		study.WithSummaryWindow(summaryWindow),
@@ -198,6 +220,7 @@ func main() {
 		)),
 		study.WithExerciseFeedback(exercisesource.NewFeedbackReader(feedbackService)),
 	)
+	studyService.SetTracer(tracerOf("study-session", oplog.ExpectErrors(desktop.ExpectedStudyError)))
 	folderService := folder.NewService(folders, studySessions, knowledgeService)
 
 	ingestedFiles := sqlite.NewIngestedFileRepository(db)
@@ -206,7 +229,15 @@ func main() {
 		knowledgeChunks, ingestedFiles, knowledgeItems, knowledgeDocuments, llmClient, transactor, vectorStore, indexLoader,
 		webfetch.New(),
 		applicationingest.WithModelResolver(modelResolver),
+		applicationingest.WithLogger(lifecycle.module("application")),
 	)
+
+	generationService.SetTracer(archLabTracer)
+	offerService.SetTracer(archLabTracer)
+	quizGenerationService.SetTracer(quizTracer)
+	quizOfferService.SetTracer(quizTracer)
+	mindMapGenerationService.SetTracer(mindMapTracer)
+	mindMapOfferService.SetTracer(mindMapTracer)
 
 	attemptService := applicationexercise.NewAttemptService(
 		sqlite.NewChallengeRepository(db), sqlite.NewRubricRepository(db), sqlite.NewAttemptRepository(db),
@@ -235,6 +266,10 @@ func main() {
 		transactor, systemClock{},
 	)
 
+	attemptService.SetTracer(archLabTracer)
+	evaluationService.SetTracer(archLabTracer)
+	defenseService.SetTracer(archLabTracer)
+
 	historyService := applicationexercise.NewHistoryService(
 		challengeRepo, rubricRepo, sqlite.NewAttemptRepository(db), sqlite.NewSubmissionRepository(db),
 		sqlite.NewEvaluationRepository(db), sqlite.NewDefenseRepository(db), sqlite.NewHintRepository(db), problemRepo,
@@ -249,15 +284,17 @@ func main() {
 			sqlite.NewInsightRepository(db), applicationprogress.NewInsightGenerator(llmClient),
 			progresssource.NewProfiles(profiles), systemClock{},
 		),
+		applicationprogress.WithLogger(lifecycle.module("progress")),
 		applicationprogress.WithFolderInsights(sqlite.NewFolderInsightRepository(db), applicationprogress.NewFolderInsightGenerator(llmClient)),
 	)
 
 	resetter := sqlite.NewResetter(db)
-	resetService := applicationreset.NewService(resetter, vectorStore)
+	resetService := applicationreset.NewService(resetter, vectorStore, applicationreset.WithLogger(lifecycle.module("application")))
 
 	app := desktop.NewApp(
 		onboardingService, profiles, configStore, studyService, folderService, knowledgeService,
 		ingestService, llmClient, indexLoader, resetService,
+		desktop.WithLogger(lifecycle.module("application")),
 		desktop.WithModelSettings(settingsService),
 		desktop.WithAttemptService(attemptService),
 		desktop.WithGenerationService(generationService),
@@ -307,8 +344,8 @@ func main() {
 		// immediately instead of blocking on SQLite decode/normalize first.
 		OnDomReady: func(ctx context.Context) {
 			appLog.Info("Athena ready")
-			go app.StartKnowledgeIndex(ctx)
-			go catalogService.Warm(ctx)
+			appTracer.Go("load_knowledge_index", func() error { app.StartKnowledgeIndex(ctx); return nil })
+			appTracer.Go("warm_model_catalog", func() error { catalogService.Warm(ctx); return nil })
 		},
 		OnShutdown: func(context.Context) {
 			lifecycle.Shutdown()

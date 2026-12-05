@@ -6,8 +6,9 @@ package reset
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	"github.com/santaniello/athena/internal/domain/knowledge"
 	domainreset "github.com/santaniello/athena/internal/domain/reset"
 )
@@ -17,12 +18,25 @@ import (
 type Service struct {
 	resetter    domainreset.Resetter
 	vectorStore knowledge.VectorStore
+	logger      *slog.Logger
 }
 
 // NewService creates a Service backed by the given resetter and vector
 // store.
-func NewService(resetter domainreset.Resetter, vectorStore knowledge.VectorStore) *Service {
-	return &Service{resetter: resetter, vectorStore: vectorStore}
+func NewService(resetter domainreset.Resetter, vectorStore knowledge.VectorStore, options ...Option) *Service {
+	service := &Service{resetter: resetter, vectorStore: vectorStore}
+	for _, option := range options {
+		option(service)
+	}
+	return service
+}
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithLogger injects the module-scoped logger. Without it the service logs nothing.
+func WithLogger(logger *slog.Logger) Option {
+	return func(s *Service) { s.logger = logger }
 }
 
 // ResetLocalData permanently deletes every study session, non-default
@@ -43,7 +57,7 @@ func (s *Service) ResetLocalData(ctx context.Context) error {
 		return fmt.Errorf("reset: clearing local storage: %w", err)
 	}
 	if err := s.vectorStore.ReplaceAll(ctx, nil); err != nil {
-		log.Printf("reset: clearing the vector index: %v", err)
+		oplog.Safe(s.logger).Warn("clearing the vector index failed", "operation", "reset_local_data", "error", err)
 	}
 	return nil
 }

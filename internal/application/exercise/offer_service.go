@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	"github.com/santaniello/athena/internal/application/sessionlock"
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 )
@@ -34,6 +35,7 @@ type SessionExerciseView struct {
 // declining deletes the offer. See
 // specs/phases/phase-03-architecture-lab/14-ai-challenge-generation.md.
 type OfferService struct {
+	oplog.Traced
 	offers     domainexercise.OfferRepository
 	challenges domainexercise.ChallengeRepository
 	links      domainexercise.SessionExerciseRepository
@@ -120,7 +122,8 @@ func (s *OfferService) Decline(ctx context.Context, offerID string) error {
 // link. A failure leaves the offer pending, and so does ErrArchLabNotEnabled,
 // returned first when the session's folder has the lab switched off: the user
 // can still decline.
-func (s *OfferService) Accept(ctx context.Context, offerID string, spec domainexercise.ChallengeSpec) (SessionExerciseView, error) {
+func (s *OfferService) Accept(ctx context.Context, offerID string, spec domainexercise.ChallengeSpec) (_ SessionExerciseView, err error) {
+	defer s.Tracer().Begin("accept_exercise_offer", "offer_id", offerID)(&err)
 	first, err := s.offers.Get(ctx, offerID)
 	if err != nil {
 		return SessionExerciseView{}, fmt.Errorf("exercise: reading offer: %w", err)

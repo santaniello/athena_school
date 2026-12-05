@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 )
 
@@ -16,6 +17,7 @@ import (
 // 3.5, so a submitted attempt stays SUBMITTED here. See
 // specs/phases/phase-03-architecture-lab/04-exercise-service.md.
 type AttemptService struct {
+	oplog.Traced
 	challenges  domainexercise.ChallengeRepository
 	rubrics     domainexercise.RubricRepository
 	attempts    domainexercise.AttemptRepository
@@ -59,7 +61,8 @@ type StartInput struct {
 }
 
 // StartAttempt starts an exam on the challenge, frozen to its latest rubric.
-func (s *AttemptService) StartAttempt(ctx context.Context, input StartInput) (AttemptView, error) {
+func (s *AttemptService) StartAttempt(ctx context.Context, input StartInput) (_ AttemptView, err error) {
+	defer s.Tracer().Begin("start_attempt", "challenge_id", input.ChallengeID, "session_id", input.SessionID)(&err)
 	challenge, err := s.challenges.Get(ctx, input.ChallengeID)
 	if err != nil {
 		return AttemptView{}, fmt.Errorf("exercise: getting challenge: %w", err)

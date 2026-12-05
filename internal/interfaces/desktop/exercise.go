@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -304,7 +304,6 @@ func toExerciseError(err error) *ExerciseError {
 	case isInvalidSubmission(err):
 		return &ExerciseError{Code: exerciseCodeSubmissionInvalid, Message: err.Error()}
 	}
-	log.Printf("exercise binding failed: %v", err)
 	return &ExerciseError{Code: exerciseCodeInternal, Message: "something went wrong"}
 }
 
@@ -431,7 +430,7 @@ func (a *App) StartAttempt(challengeID, sessionID string, discardInProgress bool
 		DiscardInProgress: discardInProgress,
 	})
 	if err != nil {
-		return AttemptDTO{}, toExerciseError(err)
+		return AttemptDTO{}, a.exerciseError(err)
 	}
 	return toAttemptDTO(view), nil
 }
@@ -445,7 +444,7 @@ func (a *App) SubmitAttempt(attemptID, contentType, content string) (AttemptDTO,
 	}
 	view, err := a.exercise.SubmitAttempt(a.ctx, attemptID, contentType, content)
 	if err != nil {
-		return AttemptDTO{}, toExerciseError(err)
+		return AttemptDTO{}, a.exerciseError(err)
 	}
 	return toAttemptDTO(view), nil
 }
@@ -456,7 +455,7 @@ func (a *App) DiscardAttempt(attemptID string) error {
 		return invalidInput("attempt id is required")
 	}
 	if err := a.exercise.DiscardAttempt(a.ctx, attemptID); err != nil {
-		return toExerciseError(err)
+		return a.exerciseError(err)
 	}
 	return nil
 }
@@ -469,7 +468,7 @@ func (a *App) GetAttempt(attemptID string) (AttemptDTO, error) {
 	}
 	view, err := a.exercise.GetAttempt(a.ctx, attemptID)
 	if err != nil {
-		return AttemptDTO{}, toExerciseError(err)
+		return AttemptDTO{}, a.exerciseError(err)
 	}
 	return toAttemptDTO(view), nil
 }
@@ -481,7 +480,7 @@ func (a *App) ListAttempts(challengeID string) ([]AttemptDTO, error) {
 	}
 	views, err := a.exercise.ListAttempts(a.ctx, challengeID)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	dtos := make([]AttemptDTO, 0, len(views))
 	for _, view := range views {
@@ -499,10 +498,10 @@ func (a *App) discardStaleAttempts() {
 	}
 	removed, err := a.exercise.DiscardStaleAttempts(a.ctx)
 	if err != nil {
-		log.Printf("discarding stale exam attempts: %v", err)
+		a.events().Warn("discarding stale exam attempts failed", "operation", "discard_stale_attempts", "error", err)
 		return
 	}
-	log.Printf("discarded %d stale exam attempt(s)", removed)
+	a.events().Info("discarded stale exam attempts", "operation", "discard_stale_attempts", "count", removed)
 }
 
 // ChallengeSummaryDTO is the short read model of a challenge: enough for the
@@ -539,7 +538,7 @@ func (a *App) GenerateChallenge(sessionID, difficulty, practiceGoal string) (Cha
 	defer release()
 	challenge, err := a.generator.GenerateChallenge(ctx, sessionID, spec)
 	if err != nil {
-		return ChallengeSummaryDTO{}, toExerciseError(err)
+		return ChallengeSummaryDTO{}, a.exerciseError(err)
 	}
 	return toChallengeSummaryDTO(challenge), nil
 }
@@ -577,7 +576,7 @@ func (a *App) GenerateCanonicalChallenge(problemID, difficulty string) (Challeng
 	defer release()
 	challenge, err := a.generator.GenerateCanonical(ctx, problemID, level)
 	if err != nil {
-		return ChallengeSummaryDTO{}, toExerciseError(err)
+		return ChallengeSummaryDTO{}, a.exerciseError(err)
 	}
 	return toChallengeSummaryDTO(challenge), nil
 }
@@ -643,7 +642,7 @@ func (a *App) ListChallengeCatalog(filter CatalogFilterDTO) (ChallengeCatalogDTO
 		Query: strings.TrimSpace(filter.Query), Status: status, Difficulty: difficulty, Topic: strings.TrimSpace(filter.Topic), Kind: kind,
 	})
 	if err != nil {
-		return ChallengeCatalogDTO{}, toExerciseError(err)
+		return ChallengeCatalogDTO{}, a.exerciseError(err)
 	}
 	dto := ChallengeCatalogDTO{
 		Total: catalog.Total, Completed: catalog.Completed, InProgress: catalog.InProgress,
@@ -695,7 +694,7 @@ type CanonicalProblemDTO struct {
 func (a *App) ListCanonicalProblems() ([]CanonicalProblemDTO, error) {
 	items, err := a.catalog.ListCanonicalProblems(a.ctx)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	dtos := make([]CanonicalProblemDTO, 0, len(items))
 	for _, item := range items {
@@ -718,7 +717,7 @@ func (a *App) ListCanonicalProblems() ([]CanonicalProblemDTO, error) {
 func (a *App) ListChallengeTopics() ([]string, error) {
 	topics, err := a.catalog.ListTopics(a.ctx)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	return topics, nil
 }
@@ -728,7 +727,7 @@ func (a *App) ListChallengeTopics() ([]string, error) {
 func (a *App) ListSessionsForGeneration() ([]SessionOptionDTO, error) {
 	options, err := a.sessionLister.ListSessionsForGeneration(a.ctx)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	dtos := make([]SessionOptionDTO, 0, len(options))
 	for _, option := range options {
@@ -774,7 +773,7 @@ func (a *App) RequestHint(attemptID, boardXML string) (HintDTO, error) {
 	}
 	hint, err := a.hints.RequestHint(a.ctx, attemptID, boardXML)
 	if err != nil {
-		return HintDTO{}, toExerciseError(err)
+		return HintDTO{}, a.exerciseError(err)
 	}
 	return toHintDTO(hint), nil
 }
@@ -787,7 +786,7 @@ func (a *App) ListHints(attemptID string) ([]HintDTO, error) {
 	}
 	hints, err := a.hints.ListHints(a.ctx, attemptID)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	dtos := make([]HintDTO, 0, len(hints))
 	for _, hint := range hints {
@@ -883,11 +882,11 @@ func (a *App) evaluationOf(
 	}
 	evaluation, err := load(a.ctx, attemptID)
 	if err != nil {
-		return EvaluationDTO{}, toExerciseError(err)
+		return EvaluationDTO{}, a.exerciseError(err)
 	}
 	criteria, err := a.evaluations.Criteria(a.ctx, attemptID)
 	if err != nil {
-		return EvaluationDTO{}, toExerciseError(err)
+		return EvaluationDTO{}, a.exerciseError(err)
 	}
 	return toEvaluationDTO(evaluation, criteria), nil
 }
@@ -988,11 +987,11 @@ func (a *App) NextDefenseQuestion(attemptID string) (DefenseQuestionDTO, error) 
 	}
 	turn, err := a.defense.NextQuestion(a.ctx, attemptID)
 	if err != nil {
-		return DefenseQuestionDTO{}, toExerciseError(err)
+		return DefenseQuestionDTO{}, a.exerciseError(err)
 	}
 	view, err := a.defense.GetDefense(a.ctx, attemptID)
 	if err != nil {
-		return DefenseQuestionDTO{}, toExerciseError(err)
+		return DefenseQuestionDTO{}, a.exerciseError(err)
 	}
 	return DefenseQuestionDTO{Position: turn.Position, Question: turn.Question, Total: view.Total}, nil
 }
@@ -1006,7 +1005,7 @@ func (a *App) AnswerDefenseQuestion(attemptID, answer string) (DefenseDTO, error
 	}
 	view, err := a.defense.Answer(a.ctx, attemptID, answer)
 	if err != nil {
-		return DefenseDTO{}, toExerciseError(err)
+		return DefenseDTO{}, a.exerciseError(err)
 	}
 	return toDefenseDTO(view), nil
 }
@@ -1020,11 +1019,11 @@ func (a *App) EvaluateDefense(attemptID string) (OutcomeDTO, error) {
 		return OutcomeDTO{}, invalidInput("attempt id is required")
 	}
 	if _, err := a.defense.Evaluate(a.ctx, attemptID); err != nil {
-		return OutcomeDTO{}, toExerciseError(err)
+		return OutcomeDTO{}, a.exerciseError(err)
 	}
 	outcome, err := a.defense.Outcome(a.ctx, attemptID)
 	if err != nil {
-		return OutcomeDTO{}, toExerciseError(err)
+		return OutcomeDTO{}, a.exerciseError(err)
 	}
 	return toOutcomeDTO(outcome), nil
 }
@@ -1037,7 +1036,7 @@ func (a *App) GetDefense(attemptID string) (DefenseDTO, error) {
 	}
 	view, err := a.defense.GetDefense(a.ctx, attemptID)
 	if err != nil {
-		return DefenseDTO{}, toExerciseError(err)
+		return DefenseDTO{}, a.exerciseError(err)
 	}
 	return toDefenseDTO(view), nil
 }
@@ -1061,7 +1060,7 @@ func (a *App) ListAttemptHistory(challengeID string) ([]AttemptHistoryItemDTO, e
 	}
 	items, err := a.history.ListHistory(a.ctx, challengeID)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	dtos := make([]AttemptHistoryItemDTO, 0, len(items))
 	for _, item := range items {
@@ -1094,7 +1093,7 @@ func (a *App) ListCanonicalHistory(problemID string) ([]CanonicalHistoryItemDTO,
 	}
 	items, err := a.history.ListCanonicalHistory(a.ctx, problemID)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	dtos := make([]CanonicalHistoryItemDTO, 0, len(items))
 	for _, item := range items {
@@ -1181,7 +1180,7 @@ func (a *App) GetAttemptResult(attemptID string) (AttemptResultDTO, error) {
 	}
 	view, err := a.history.GetAttemptResult(a.ctx, attemptID)
 	if err != nil {
-		return AttemptResultDTO{}, toExerciseError(err)
+		return AttemptResultDTO{}, a.exerciseError(err)
 	}
 	return toAttemptResultDTO(view), nil
 }
@@ -1216,7 +1215,7 @@ func (a *App) GetPendingOffer(sessionID string) (*ExerciseOfferDTO, error) {
 	}
 	offer, found, err := a.offers.GetPending(a.ctx, sessionID)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	if !found {
 		return nil, nil
@@ -1244,7 +1243,7 @@ func (a *App) AcceptOffer(offerID, difficulty, practiceGoal string) (SessionExer
 	defer release()
 	view, err := a.offers.Accept(ctx, offerID, wanted)
 	if err != nil {
-		return SessionExerciseDTO{}, toExerciseError(err)
+		return SessionExerciseDTO{}, a.exerciseError(err)
 	}
 	// The call outlives the chat that made it, so the session is told apart from
 	// the returned challenge, which only the original chat instance receives.
@@ -1298,7 +1297,7 @@ func (a *App) DeclineOffer(offerID string) error {
 		return invalidInput("offer id is required")
 	}
 	if err := a.offers.Decline(a.ctx, offerID); err != nil {
-		return toExerciseError(err)
+		return a.exerciseError(err)
 	}
 	return nil
 }
@@ -1338,7 +1337,7 @@ func (a *App) ListSessionExercises(sessionID string) ([]SessionExerciseCardDTO, 
 	}
 	cards, err := a.sessionCards.ListSessionExercises(a.ctx, sessionID)
 	if err != nil {
-		return nil, toExerciseError(err)
+		return nil, a.exerciseError(err)
 	}
 	dtos := make([]SessionExerciseCardDTO, len(cards))
 	for i, card := range cards {
@@ -1404,7 +1403,7 @@ func (a *App) DraftCanonicalProblem(name, referenceURL string) (ProblemDraftDTO,
 	defer release()
 	draft, err := a.problemDrafter.Draft(ctx, name, referenceURL)
 	if err != nil {
-		return ProblemDraftDTO{}, toExerciseError(err)
+		return ProblemDraftDTO{}, a.exerciseError(err)
 	}
 	return ProblemDraftDTO{
 		NameEN: draft.NameEN, NamePT: draft.NamePT, SummaryEN: draft.SummaryEN, SummaryPT: draft.SummaryPT,
@@ -1442,7 +1441,7 @@ func (a *App) RegisterCanonicalProblem(input RegisterCanonicalProblemInputDTO) (
 		},
 	})
 	if err != nil {
-		return CanonicalProblemRefDTO{}, toExerciseError(err)
+		return CanonicalProblemRefDTO{}, a.exerciseError(err)
 	}
 	return CanonicalProblemRefDTO{ID: problem.ID}, nil
 }
@@ -1456,7 +1455,7 @@ func (a *App) CanonicalProblemDeletionImpact(id string) (DeletionImpactDTO, erro
 	}
 	impact, err := a.problems.DeletionImpact(a.ctx, id)
 	if err != nil {
-		return DeletionImpactDTO{}, toExerciseError(err)
+		return DeletionImpactDTO{}, a.exerciseError(err)
 	}
 	return DeletionImpactDTO{Challenges: impact.Challenges, Attempts: impact.Attempts}, nil
 }
@@ -1473,7 +1472,7 @@ func (a *App) DeleteCanonicalProblem(id string) error {
 		return &ExerciseError{Code: exerciseCodeProblemGenerating, Message: "a challenge of this problem is being generated"}
 	}
 	if err := a.problems.Delete(a.ctx, id); err != nil {
-		return toExerciseError(err)
+		return a.exerciseError(err)
 	}
 	return nil
 }
@@ -1510,12 +1509,12 @@ func (a *App) ExportCanonicalProblems() (string, error) {
 	}
 	data, err := a.problems.Export(a.ctx)
 	if err != nil {
-		return "", toExerciseError(err)
+		return "", a.exerciseError(err)
 	}
 	if len(data) > maxTransferFileBytes {
-		return "", toExerciseError(errTransferFileTooLarge)
+		return "", a.exerciseError(errTransferFileTooLarge)
 	}
-	if err := writeFileAtomically(path, data); err != nil {
+	if err := writeFileAtomically(a.events(), path, data); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -1537,11 +1536,11 @@ func (a *App) ImportCanonicalProblems() (ImportReportDTO, error) {
 	}
 	data, err := readChosenFile(path)
 	if err != nil {
-		return ImportReportDTO{}, toExerciseError(err)
+		return ImportReportDTO{}, a.exerciseError(err)
 	}
 	report, err := a.problems.Import(a.ctx, data)
 	if err != nil {
-		return ImportReportDTO{}, toExerciseError(err)
+		return ImportReportDTO{}, a.exerciseError(err)
 	}
 	dto := ImportReportDTO{Imported: report.Imported, Skipped: report.Skipped, Invalid: report.Invalid, Items: make([]ImportItemDTO, 0, len(report.Items))}
 	for _, item := range report.Items {
@@ -1596,7 +1595,7 @@ func readChosenFile(selectedPath string) (data []byte, err error) {
 // writeFileAtomically writes to a temporary file next to the destination and
 // renames it over the destination, so a failed write leaves the previous file
 // intact. The result is owner-only (0600).
-func writeFileAtomically(path string, data []byte) (err error) {
+func writeFileAtomically(logger *slog.Logger, path string, data []byte) (err error) {
 	temp, err := os.CreateTemp(filepath.Dir(path), ".athena-export-*")
 	if err != nil {
 		return err
@@ -1604,7 +1603,7 @@ func writeFileAtomically(path string, data []byte) (err error) {
 	defer func() {
 		if err != nil {
 			if removeErr := os.Remove(temp.Name()); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-				log.Printf("removing temporary export file %q: %v", temp.Name(), removeErr)
+				logger.Warn("removing temporary export file failed", "operation", "export_problems", "error", removeErr)
 			}
 		}
 	}()
@@ -1616,4 +1615,14 @@ func writeFileAtomically(path string, data []byte) (err error) {
 		return err
 	}
 	return os.Rename(temp.Name(), path)
+}
+
+// exerciseError maps err to its coded form and records the unexpected ones: an error with no
+// specific code is an internal failure, logged with its detail.
+func (a *App) exerciseError(err error) *ExerciseError {
+	coded := toExerciseError(err)
+	if coded.Code == exerciseCodeInternal {
+		a.events().Error("exercise binding failed", "error", err)
+	}
+	return coded
 }

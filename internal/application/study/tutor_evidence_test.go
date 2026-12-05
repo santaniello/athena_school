@@ -108,12 +108,13 @@ func TestSendMessage_keepsTheConceptAndTheReply_whenTheEvidenceWriteFails(t *tes
 
 			// When the reply streams
 			outcome, err := streamReplyWith(t, stateReplyChunks(evidenceReportJSON),
-				WithConceptStates(concepts), WithConceptEvidence(evidenceRepo))
+				WithConceptStates(concepts), WithConceptEvidence(evidenceRepo), WithLogger(logOf(logged)))
 
 			// Then the turn succeeds, the concept was still upserted and the failure is logged without message content
 			require.NoError(t, err)
 			assert.Equal(t, "Good point.", outcome.stored.Content)
-			assert.Contains(t, logged.String(), "storing tutor evidence of session session-1: disk full")
+			assert.Contains(t, logged.String(), "storing tutor evidence failed")
+			assert.Contains(t, logged.String(), "disk full")
 		})
 	}
 }
@@ -124,7 +125,6 @@ func TestSendMessage_writesNoEvidence_whenTheConceptCouldNotBeStored(t *testing.
 	concepts := studymocks.NewMockConceptStateRepository(t)
 	concepts.EXPECT().ListBySession(context.Background(), "session-1").Return(nil, nil).Twice()
 	concepts.EXPECT().Upsert(context.Background(), mock.AnythingOfType("study.ConceptState")).Return(errors.New("boom")).Once()
-	captureLog(t)
 
 	// When the reply streams
 	_, err := streamReplyWith(t, stateReplyChunks(evidenceReportJSON),

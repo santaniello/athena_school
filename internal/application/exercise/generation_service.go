@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 )
@@ -14,6 +15,7 @@ import (
 // studied session with one model call. See
 // specs/phases/phase-03-architecture-lab/06-01-challenge-generation.md.
 type GenerationService struct {
+	oplog.Traced
 	sessions   SessionTopicReader
 	contexts   generationContextBuilder
 	llm        domainllm.Provider
@@ -60,7 +62,8 @@ func NewGenerationService(
 // when the model's answer breaks a challenge or rubric rule. An invalid spec
 // is refused before anything else, and so is an interview
 // (ErrInterviewNotGeneratedFromSession): those come from GenerateCanonical.
-func (s *GenerationService) GenerateChallenge(ctx context.Context, sessionID string, spec domainexercise.ChallengeSpec) (domainexercise.Challenge, error) {
+func (s *GenerationService) GenerateChallenge(ctx context.Context, sessionID string, spec domainexercise.ChallengeSpec) (_ domainexercise.Challenge, err error) {
+	defer s.Tracer().Begin("generate_challenge", "session_id", sessionID)(&err)
 	spec = spec.Normalized()
 	if err := spec.Validate(); err != nil {
 		return domainexercise.Challenge{}, err
@@ -129,7 +132,8 @@ func (s *GenerationService) save(ctx context.Context, generated generatedChallen
 // read, and domainexercise.ErrCanonicalProblemNotFound for an unknown problem. On failure nothing is stored. When two generations race, the
 // unique index refuses the second and it returns the stored challenge. See
 // specs/phases/phase-07-improve-arch-lab/03-canonical-interviews.md.
-func (s *GenerationService) GenerateCanonical(ctx context.Context, problemID string, difficulty domainexercise.Difficulty) (domainexercise.Challenge, error) {
+func (s *GenerationService) GenerateCanonical(ctx context.Context, problemID string, difficulty domainexercise.Difficulty) (_ domainexercise.Challenge, err error) {
+	defer s.Tracer().Begin("generate_canonical_challenge", "problem_id", problemID)(&err)
 	if domainexercise.DefaultTimeLimit(difficulty) == 0 {
 		return domainexercise.Challenge{}, domainexercise.ErrDifficultyInvalid
 	}

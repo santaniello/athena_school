@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/santaniello/athena/internal/application/oplog"
 	domainexercise "github.com/santaniello/athena/internal/domain/exercise"
 )
 
@@ -46,6 +47,7 @@ type DefenseOutcome struct {
 // attempt are serialized. See
 // specs/phases/phase-03-architecture-lab/12-architecture-defense.md.
 type DefenseService struct {
+	oplog.Traced
 	challenges  domainexercise.ChallengeRepository
 	rubrics     domainexercise.RubricRepository
 	attempts    domainexercise.AttemptRepository
@@ -138,7 +140,8 @@ func (s *DefenseService) getAttempt(ctx context.Context, attemptID string) (doma
 // answer is returned again without a model call; once every question is
 // answered it is domainexercise.ErrDefenseNotActive. A failed generation
 // stores nothing and can be repeated.
-func (s *DefenseService) NextQuestion(ctx context.Context, attemptID string) (domainexercise.DefenseTurn, error) {
+func (s *DefenseService) NextQuestion(ctx context.Context, attemptID string) (_ domainexercise.DefenseTurn, err error) {
+	defer s.Tracer().Begin("defense_next_question", "attempt_id", attemptID)(&err)
 	defer s.locks.lock(attemptID)()
 
 	attempt, err := s.getAttempt(ctx, attemptID)
@@ -230,7 +233,8 @@ func (s *DefenseService) storeQuestion(ctx context.Context, attempt domainexerci
 // defense, complete once the last answer is in. An invalid answer is
 // domainexercise.ErrInvalidAnswer; with no question waiting it is
 // domainexercise.ErrNoQuestionPending.
-func (s *DefenseService) Answer(ctx context.Context, attemptID, answer string) (DefenseView, error) {
+func (s *DefenseService) Answer(ctx context.Context, attemptID, answer string) (_ DefenseView, err error) {
+	defer s.Tracer().Begin("defense_answer", "attempt_id", attemptID)(&err)
 	if err := domainexercise.ValidateAnswer(answer); err != nil {
 		return DefenseView{}, err
 	}
@@ -288,7 +292,8 @@ func (s *DefenseService) loadWithTurns(ctx context.Context, attempt domainexerci
 // only after the model has answered. Any failure leaves the attempt DEFENDING
 // so the call can be repeated. A FINISHED attempt returns its stored
 // evaluation without calling the model.
-func (s *DefenseService) Evaluate(ctx context.Context, attemptID string) (domainexercise.Evaluation, error) {
+func (s *DefenseService) Evaluate(ctx context.Context, attemptID string) (_ domainexercise.Evaluation, err error) {
+	defer s.Tracer().Begin("defense_evaluate", "attempt_id", attemptID)(&err)
 	defer s.locks.lock(attemptID)()
 
 	attempt, err := s.getAttempt(ctx, attemptID)

@@ -57,6 +57,7 @@ func buildVersion() string {
 // appLifecycle owns the application logger and its shutdown. Shutdown is safe
 // to call from several places (Wails OnShutdown, a defer, fatal exits).
 type appLifecycle struct {
+	root   *slog.Logger
 	log    *slog.Logger
 	closer io.Closer
 	once   sync.Once
@@ -67,7 +68,12 @@ type appLifecycle struct {
 
 func newAppLifecycle(logsDir string, effective domainconfig.EffectiveLogging) *appLifecycle {
 	root, closer := logging.New(logsDir, toLoggingConfig(effective), time.Now)
-	return &appLifecycle{log: logging.Module(root, "application"), closer: closer}
+	return &appLifecycle{root: root, log: logging.Module(root, "application"), closer: closer}
+}
+
+// module returns a logger scoped to the named module.
+func (a *appLifecycle) module(name string) *slog.Logger {
+	return logging.Module(a.root, name)
 }
 
 // CloseOnShutdown registers a resource to release on Shutdown, before the log
