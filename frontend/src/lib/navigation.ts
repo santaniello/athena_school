@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import {
   BookOpen,
+  CalendarRange,
   ClipboardCheck,
   FileText,
   Home,
@@ -24,6 +25,7 @@ export type AppSection =
   | 'quiz'
   | 'mindmap'
   | 'progress'
+  | 'studyPlan'
   | 'flashcards'
   | 'interview'
   | 'documentation'
@@ -101,6 +103,16 @@ export const NAVIGATION: NavItem[] = [
     group: 'primary',
     description:
       'Every study session as a topic, with its latest quiz and Arch Lab scores and a status.',
+  },
+  {
+    id: 'studyPlan',
+    label: 'Study Plan',
+    icon: CalendarRange,
+    phase: 8,
+    status: 'unlocked',
+    group: 'primary',
+    description:
+      'A yearly plan of topics on a timeline, each with a period, a status, subtopics and materials.',
   },
   {
     id: 'flashcards',

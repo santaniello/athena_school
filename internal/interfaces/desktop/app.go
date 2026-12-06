@@ -53,6 +53,8 @@ type App struct {
 	quizOffers     quizOffers
 	// progress is the Progress dashboard (spec 5.1).
 	progress progressDashboard
+	// studyPlans is the yearly study plan (spec 8.2).
+	studyPlans studyPlanUseCases
 	// quizGeneration lets one quiz generation run at a time, and be cancelled.
 	quizGeneration generationSlot
 	// Mind maps (spec 3.24).

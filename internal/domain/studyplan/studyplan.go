@@ -62,6 +62,17 @@ const (
 	KindOther   MaterialKind = "OTHER"
 )
 
+// SubtopicStatus is where a subtopic stands; a topic has at most one
+// subtopic IN_PROGRESS.
+type SubtopicStatus string
+
+// The three statuses a subtopic can have.
+const (
+	SubtopicPending    SubtopicStatus = "PENDING"
+	SubtopicInProgress SubtopicStatus = "IN_PROGRESS"
+	SubtopicDone       SubtopicStatus = "DONE"
+)
+
 // Direction is where a subtopic moves in the checklist.
 type Direction string
 
@@ -94,12 +105,12 @@ type Topic struct {
 }
 
 // Subtopic is one checklist entry of a topic; Position is its place in the
-// user's sequence, contiguous from 0.
+// user's sequence, contiguous from 0, and does not depend on its status.
 type Subtopic struct {
 	ID       string
 	TopicID  string
 	Title    string
-	Done     bool
+	Status   SubtopicStatus
 	Position int
 }
 
@@ -170,26 +181,73 @@ func IsOverdue(t Topic, year int, today time.Time) bool {
 // Progress returns how many of the topic's subtopics are done, and how many there are.
 func Progress(t Topic) (done, total int) {
 	for _, s := range t.Subtopics {
-		if s.Done {
+		if s.Status == SubtopicDone {
 			done++
 		}
 	}
 	return done, len(t.Subtopics)
 }
 
-// ToggleSubtopic flips the done flag of a subtopic. Completion is suggested
-// only when this check made every subtopic done and the topic is not started
-// or in progress.
+// ToggleSubtopic checks or unchecks a subtopic: a pending or in-progress one
+// becomes done, a done one becomes pending. Completion is suggested only when
+// this check made every subtopic done and the topic is not started or in
+// progress.
 func ToggleSubtopic(t Topic, subtopicID string) (ToggleResult, error) {
 	index := indexOf(t.Subtopics, subtopicID)
 	if index < 0 {
 		return ToggleResult{}, ErrSubtopicNotFound
 	}
 	out := withSubtopics(t, t.Subtopics)
-	out.Subtopics[index].Done = !out.Subtopics[index].Done
+	checked := out.Subtopics[index].Status != SubtopicDone
+	out.Subtopics[index].Status = SubtopicPending
+	if checked {
+		out.Subtopics[index].Status = SubtopicDone
+	}
 	done, total := Progress(out)
 	open := out.Status == StatusNotStarted || out.Status == StatusInProgress
-	return ToggleResult{Topic: out, SuggestCompletion: out.Subtopics[index].Done && done == total && open}, nil
+	return ToggleResult{Topic: out, SuggestCompletion: checked && done == total && open}, nil
+}
+
+// StartSubtopic marks a subtopic as the one in progress, reopening it if it
+// was done, and turns the topic's previous in-progress subtopic back to
+// pending. The topic's own status is not changed.
+func StartSubtopic(t Topic, subtopicID string) (Topic, error) {
+	index := indexOf(t.Subtopics, subtopicID)
+	if index < 0 {
+		return Topic{}, ErrSubtopicNotFound
+	}
+	out := withSubtopics(t, t.Subtopics)
+	for i := range out.Subtopics {
+		if out.Subtopics[i].Status == SubtopicInProgress {
+			out.Subtopics[i].Status = SubtopicPending
+		}
+	}
+	out.Subtopics[index].Status = SubtopicInProgress
+	return out, nil
+}
+
+// StopSubtopic turns the in-progress subtopic back to pending, leaving the
+// topic with none in progress; any other subtopic is unchanged.
+func StopSubtopic(t Topic, subtopicID string) (Topic, error) {
+	index := indexOf(t.Subtopics, subtopicID)
+	if index < 0 {
+		return Topic{}, ErrSubtopicNotFound
+	}
+	out := withSubtopics(t, t.Subtopics)
+	if out.Subtopics[index].Status == SubtopicInProgress {
+		out.Subtopics[index].Status = SubtopicPending
+	}
+	return out, nil
+}
+
+// CurrentSubtopic returns the topic's in-progress subtopic, if it has one.
+func CurrentSubtopic(t Topic) (Subtopic, bool) {
+	for _, s := range t.Subtopics {
+		if s.Status == SubtopicInProgress {
+			return s, true
+		}
+	}
+	return Subtopic{}, false
 }
 
 // AddSubtopic appends a pending subtopic at the end of the checklist.
@@ -198,7 +256,7 @@ func AddSubtopic(t Topic, id, title string) (Topic, error) {
 	if title == "" {
 		return Topic{}, ErrEmptyTitle
 	}
-	subs := append(append([]Subtopic(nil), t.Subtopics...), Subtopic{ID: id, TopicID: t.ID, Title: title})
+	subs := append(append([]Subtopic(nil), t.Subtopics...), Subtopic{ID: id, TopicID: t.ID, Title: title, Status: SubtopicPending})
 	return withSubtopics(t, subs), nil
 }
 

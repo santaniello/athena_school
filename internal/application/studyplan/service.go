@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,12 +30,14 @@ type MaterialInput struct {
 	URL   string
 }
 
-// TopicView is a topic with the values derived on read.
+// TopicView is a topic with the values derived on read. Current is its
+// in-progress subtopic, nil when it has none.
 type TopicView struct {
 	Topic   domain.Topic
 	Overdue bool
 	Done    int
 	Total   int
+	Current *domain.Subtopic
 }
 
 // PlanView is the plan of a year as the screen shows it.
@@ -49,6 +52,11 @@ type Service struct {
 	repo  domain.Repository
 	now   func() time.Time
 	newID func() string
+	// checklist serializes the read-change-save of every checklist change:
+	// Wails runs each binding call on its own goroutine, so two quick checks
+	// could otherwise both read the old checklist and the second save would
+	// undo the first.
+	checklist sync.Mutex
 }
 
 // NewService creates a Service backed by repo. Overdue is computed against the
@@ -74,6 +82,9 @@ func (s *Service) GetPlan(ctx context.Context, year int) (view PlanView, found b
 	for i, topic := range plan.Topics {
 		done, total := domain.Progress(topic)
 		view.Topics[i] = TopicView{Topic: topic, Overdue: domain.IsOverdue(topic, plan.Year, today), Done: done, Total: total}
+		if current, ok := domain.CurrentSubtopic(topic); ok {
+			view.Topics[i].Current = &current
+		}
 	}
 	return view, true, nil
 }
@@ -179,6 +190,20 @@ func (s *Service) ToggleSubtopic(ctx context.Context, topicID, subtopicID string
 	return suggestCompletion, nil
 }
 
+// StartSubtopic makes a subtopic the topic's one in progress.
+func (s *Service) StartSubtopic(ctx context.Context, topicID, subtopicID string) error {
+	return s.changeSubtopics(ctx, topicID, func(t domain.Topic) (domain.Topic, error) {
+		return domain.StartSubtopic(t, subtopicID)
+	})
+}
+
+// StopSubtopic leaves the topic with no subtopic in progress.
+func (s *Service) StopSubtopic(ctx context.Context, topicID, subtopicID string) error {
+	return s.changeSubtopics(ctx, topicID, func(t domain.Topic) (domain.Topic, error) {
+		return domain.StopSubtopic(t, subtopicID)
+	})
+}
+
 // AddMaterial adds a material to a topic.
 func (s *Service) AddMaterial(ctx context.Context, topicID string, in MaterialInput) (domain.Material, error) {
 	material := applyMaterialInput(domain.Material{ID: s.newID(), TopicID: topicID, CreatedAt: s.now().UTC()}, in)
@@ -212,8 +237,10 @@ func (s *Service) DeleteMaterial(ctx context.Context, materialID string) error {
 }
 
 // changeSubtopics reads the topic, applies a domain change to its checklist
-// and saves the whole checklist.
+// and saves the whole checklist, one change at a time.
 func (s *Service) changeSubtopics(ctx context.Context, topicID string, change func(domain.Topic) (domain.Topic, error)) error {
+	s.checklist.Lock()
+	defer s.checklist.Unlock()
 	topic, err := s.repo.GetTopic(ctx, topicID)
 	if err != nil {
 		return fmt.Errorf("studyplan: reading topic: %w", err)

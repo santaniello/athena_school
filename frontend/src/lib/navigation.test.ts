@@ -10,6 +10,7 @@ const EXPECTED_IDS: AppSection[] = [
   'quiz',
   'mindmap',
   'progress',
+  'studyPlan',
   'flashcards',
   'interview',
   'documentation',
@@ -22,7 +23,7 @@ describe('NAVIGATION', () => {
     expect(NAVIGATION.map((item) => item.id)).toEqual(EXPECTED_IDS)
   })
 
-  it('unlocks home, study, the architecture lab, the interactive test, the mind map, progress, documentation, profile and settings', () => {
+  it('unlocks home, study, the architecture lab, the interactive test, the mind map, progress, the study plan, documentation, profile and settings', () => {
     const unlocked = NAVIGATION.filter((item) => item.status === 'unlocked').map((item) => item.id)
     expect(unlocked).toEqual([
       'home',
@@ -31,6 +32,7 @@ describe('NAVIGATION', () => {
       'quiz',
       'mindmap',
       'progress',
+      'studyPlan',
       'documentation',
       'profile',
       'settings',
@@ -73,6 +75,15 @@ describe('NAVIGATION', () => {
     expect(ids.indexOf('mindmap') - ids.indexOf('quiz')).toBe(1)
     const item = NAVIGATION.find((entry) => entry.id === 'mindmap')
     expect(item?.label).toBe('Mind Map')
+    expect(item?.group).toBe('primary')
+    expect(item?.description.trim()).not.toBe('')
+  })
+
+  it('puts the study plan right after progress, labelled in English', () => {
+    const ids = NAVIGATION.map((entry) => entry.id)
+    expect(ids.indexOf('studyPlan') - ids.indexOf('progress')).toBe(1)
+    const item = NAVIGATION.find((entry) => entry.id === 'studyPlan')
+    expect(item?.label).toBe('Study Plan')
     expect(item?.group).toBe('primary')
     expect(item?.description.trim()).not.toBe('')
   })
