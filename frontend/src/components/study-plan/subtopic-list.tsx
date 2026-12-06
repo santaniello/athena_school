@@ -112,7 +112,7 @@ export function SubtopicList({ topic, onChanged, onSuggestCompletion }: Subtopic
               id={`subtopic-${subtopic.id}`}
               checked={subtopic.status === 'DONE'}
               onChange={() => void toggle(subtopic.id)}
-              className="size-4 shrink-0 accent-primary"
+              className="app-checkbox size-4 shrink-0"
             />
             {editing?.id === subtopic.id ? (
               <form onSubmit={(event) => void rename(event)} className="flex flex-1 gap-2">
