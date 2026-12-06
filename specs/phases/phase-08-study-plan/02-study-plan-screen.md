@@ -44,8 +44,8 @@ the approved [mockup](mockup/).
 Wails bindings in `internal/interfaces/desktop/study_plan.go`, thin adapters over the 8.1 service:
 `GetStudyPlan(year)`, `CreateStudyPlan(year)`, `DeleteStudyPlan(year)`, `CreateStudyPlanTopic`, `UpdateStudyPlanTopic`,
 `DeleteStudyPlanTopic`, `AddStudyPlanSubtopic`, `RenameStudyPlanSubtopic`,
-`DeleteStudyPlanSubtopic`, `MoveStudyPlanSubtopic`, `ToggleStudyPlanSubtopic` (returns the updated
-topic and `suggestCompletion`), `AddStudyPlanMaterial`, `UpdateStudyPlanMaterial`,
+`DeleteStudyPlanSubtopic`, `MoveStudyPlanSubtopic`, `ToggleStudyPlanSubtopic` (returns only
+`suggestCompletion`; like every other change, the screen reads the plan again afterwards), `AddStudyPlanMaterial`, `UpdateStudyPlanMaterial`,
 `DeleteStudyPlanMaterial`. Validation errors from 8.1 reach the screen as user-facing messages.
 
 Frontend: `frontend/src/screens/StudyPlanScreen.tsx`, components for the timeline, topic detail,
