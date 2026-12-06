@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,6 +52,11 @@ type Service struct {
 	repo  domain.Repository
 	now   func() time.Time
 	newID func() string
+	// checklist serializes the read-change-save of every checklist change:
+	// Wails runs each binding call on its own goroutine, so two quick checks
+	// could otherwise both read the old checklist and the second save would
+	// undo the first.
+	checklist sync.Mutex
 }
 
 // NewService creates a Service backed by repo. Overdue is computed against the
@@ -231,8 +237,10 @@ func (s *Service) DeleteMaterial(ctx context.Context, materialID string) error {
 }
 
 // changeSubtopics reads the topic, applies a domain change to its checklist
-// and saves the whole checklist.
+// and saves the whole checklist, one change at a time.
 func (s *Service) changeSubtopics(ctx context.Context, topicID string, change func(domain.Topic) (domain.Topic, error)) error {
+	s.checklist.Lock()
+	defer s.checklist.Unlock()
 	topic, err := s.repo.GetTopic(ctx, topicID)
 	if err != nil {
 		return fmt.Errorf("studyplan: reading topic: %w", err)

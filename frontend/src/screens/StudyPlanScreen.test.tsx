@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -136,6 +136,17 @@ function detail() {
   return within(screen.getByRole('region', { name: 'Topic detail' }))
 }
 
+// A promise the test settles by hand, to hold a call in flight.
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 // Every form submit the screen handles, to check none reloads the page.
 let submits: Event[] = []
 const recordSubmit = (event: Event) => submits.push(event)
@@ -149,7 +160,8 @@ describe('StudyPlanScreen', () => {
   beforeEach(() => {
     submits = []
     document.addEventListener('submit', recordSubmit)
-    vi.clearAllMocks()
+    // Reset, not clear: a "once" result a test never used must not leak into the next.
+    vi.resetAllMocks()
     setLabLanguage('en')
     plansWith([KUBERNETES, GO])
     vi.mocked(toggleStudyPlanSubtopic).mockResolvedValue({ suggestCompletion: false })
@@ -421,6 +433,51 @@ describe('StudyPlanScreen', () => {
       'aria-pressed',
       'true',
     )
+  })
+
+  it('creates a topic once however often Create is pressed while it saves', async () => {
+    const creating = deferred<string>()
+    vi.mocked(createStudyPlanTopic).mockReturnValueOnce(creating.promise)
+    const user = await renderScreen()
+    await screen.findByRole('button', { name: /Kubernetes/ })
+
+    await user.click(screen.getByRole('button', { name: '+ New topic' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    await user.type(dialog.getByRole('textbox', { name: 'Title' }), 'Go')
+    const create = dialog.getByRole('button', { name: 'Create' })
+    await user.click(create)
+    fireEvent.submit(create.closest('form')!)
+
+    expect(createStudyPlanTopic).toHaveBeenCalledTimes(1)
+    expect(create).toBeDisabled()
+    await act(async () => creating.reject('{"code":"empty_title","message":"x"}'))
+    expect(create).toBeEnabled()
+  })
+
+  it('says a plan without topics has none when asking to delete it', async () => {
+    plansWith([])
+    const user = await renderScreen()
+    await user.click(await screen.findByRole('button', { name: 'Delete plan' }))
+
+    expect(
+      within(await screen.findByRole('alertdialog')).getByText(
+        `Delete the ${YEAR} plan? It has no topics.`,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says a plan without topics has none in Portuguese too', async () => {
+    plansWith([])
+    setLabLanguage('pt')
+    const user = await renderScreen()
+    await user.click(await screen.findByRole('button', { name: 'Excluir plano' }))
+
+    expect(
+      within(await screen.findByRole('alertdialog')).getByText(
+        `Excluir o plano de ${YEAR}? Ele não tem assuntos.`,
+      ),
+    ).toBeInTheDocument()
+    setLabLanguage('en')
   })
 
   it('keeps the new topic dialog open with the backend error', async () => {
@@ -843,6 +900,90 @@ describe('StudyPlanScreen', () => {
       })
     })
 
+    it('holds the month and status editors until a save and its refresh finish', async () => {
+      const saving = deferred<void>()
+      vi.mocked(updateStudyPlanTopic).mockReturnValueOnce(saving.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.type(detail().getByRole('textbox', { name: 'Topic' }), 'XY{Enter}')
+      await user.tab()
+
+      expect(updateStudyPlanTopic).toHaveBeenCalledTimes(1)
+      expect(detail().getByRole('combobox', { name: 'Status' })).toBeDisabled()
+      expect(detail().getByRole('combobox', { name: 'Start' })).toBeDisabled()
+      expect(detail().getByRole('combobox', { name: 'End' })).toBeDisabled()
+      await act(async () => saving.resolve())
+      expect(detail().getByRole('combobox', { name: 'Status' })).toBeEnabled()
+    })
+
+    it('leaves the title as typed when leaving it while another save is on its way', async () => {
+      const saving = deferred<void>()
+      vi.mocked(updateStudyPlanTopic).mockReturnValueOnce(saving.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const title = detail().getByRole('textbox', { name: 'Topic' })
+
+      await user.type(title, 'X {Enter}')
+      await user.type(title, 'Y ')
+      await user.tab()
+
+      expect(updateStudyPlanTopic).toHaveBeenCalledTimes(1)
+      expect(title).toHaveValue('KubernetesX Y ')
+      await act(async () => saving.resolve())
+      expect(title).toHaveValue('KubernetesX Y ')
+    })
+
+    it('sends the title on screen along with a status change', async () => {
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const title = detail().getByRole('textbox', { name: 'Topic' })
+      fireEvent.change(title, { target: { value: ' K8s ' } })
+
+      await choose(user, detail().getByRole('combobox', { name: 'Status' }), 'Done')
+
+      expect(updateStudyPlanTopic).toHaveBeenLastCalledWith('t1', {
+        title: 'K8s',
+        startMonth: 2,
+        endMonth: 4,
+        status: 'DONE',
+      })
+    })
+
+    it('saves the title trimmed and shows it trimmed', async () => {
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const title = detail().getByRole('textbox', { name: 'Topic' })
+
+      await user.clear(title)
+      await user.type(title, 'K8s {Enter}')
+      expect(updateStudyPlanTopic).toHaveBeenLastCalledWith('t1', {
+        title: 'K8s',
+        startMonth: 2,
+        endMonth: 4,
+        status: 'IN_PROGRESS',
+      })
+      await vi.waitFor(() => expect(title).toHaveValue('K8s'))
+
+      vi.mocked(updateStudyPlanTopic).mockClear()
+      await user.clear(title)
+      await user.type(title, ' Kubernetes {Enter}')
+      expect(updateStudyPlanTopic).not.toHaveBeenCalled()
+    })
+
+    it('keeps the typed title when saving it fails', async () => {
+      vi.mocked(updateStudyPlanTopic).mockRejectedValueOnce('{"code":"empty_title","message":"x"}')
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const title = detail().getByRole('textbox', { name: 'Topic' })
+
+      await user.type(title, 'X {Enter}')
+      await detail().findByRole('alert')
+
+      expect(updateStudyPlanTopic).toHaveBeenCalledTimes(1)
+      expect(title).toHaveValue('KubernetesX ')
+    })
+
     it('clears the error of a topic change when the next one succeeds', async () => {
       vi.mocked(updateStudyPlanTopic)
         .mockRejectedValueOnce('{"code":"invalid_month_range","message":"x"}')
@@ -950,6 +1091,64 @@ describe('StudyPlanScreen', () => {
           detail().queryByRole('textbox', { name: 'Rename subtopic' }),
         ).not.toBeInTheDocument(),
       )
+    })
+
+    it('keeps the checkbox named while its subtopic is being renamed', async () => {
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.click(item('Pods').getByRole('button', { name: 'Rename subtopic' }))
+
+      expect(detail().getByRole('checkbox', { name: 'Pods' })).toBeChecked()
+    })
+
+    it('keeps a title typed while the previous one was being added', async () => {
+      const adding = deferred<void>()
+      vi.mocked(addStudyPlanSubtopic).mockReturnValueOnce(adding.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const input = detail().getByRole('textbox', { name: 'New subtopic' })
+
+      await user.type(input, 'A{Enter}')
+      await user.type(input, 'B')
+      await act(async () => adding.resolve())
+
+      expect(addStudyPlanSubtopic).toHaveBeenCalledWith('t1', 'A')
+      expect(input).toHaveValue('AB')
+
+      await user.clear(input)
+      await user.type(input, 'C{Enter}')
+      await vi.waitFor(() => expect(input).toHaveValue(''))
+    })
+
+    it('keeps an edit opened while the previous rename was being saved', async () => {
+      const renaming = deferred<void>()
+      vi.mocked(renameStudyPlanSubtopic).mockReturnValueOnce(renaming.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.click(item('Pods').getByRole('button', { name: 'Rename subtopic' }))
+      await user.type(detail().getByRole('textbox', { name: 'Rename subtopic' }), '!{Enter}')
+      await user.click(item('Helm').getByRole('button', { name: 'Rename subtopic' }))
+      await act(async () => renaming.resolve())
+
+      expect(renameStudyPlanSubtopic).toHaveBeenCalledWith('t1', 's1', 'Pods!')
+      expect(detail().getByRole('textbox', { name: 'Rename subtopic' })).toHaveValue('Helm')
+    })
+
+    it('keeps the edit when its title changed while it was being saved', async () => {
+      const renaming = deferred<void>()
+      vi.mocked(renameStudyPlanSubtopic).mockReturnValueOnce(renaming.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.click(item('Pods').getByRole('button', { name: 'Rename subtopic' }))
+      const input = detail().getByRole('textbox', { name: 'Rename subtopic' })
+      await user.type(input, '!{Enter}')
+      await user.type(input, '?')
+      await act(async () => renaming.resolve())
+
+      expect(detail().getByRole('textbox', { name: 'Rename subtopic' })).toHaveValue('Pods!?')
     })
 
     it('keeps the typed title when adding fails, and clears the error once it works', async () => {
@@ -1079,6 +1278,26 @@ describe('StudyPlanScreen', () => {
       expect(form('Add material').getByRole('textbox', { name: 'Title' })).toHaveValue('')
     })
 
+    it('adds a material once and holds Edit while it saves', async () => {
+      const adding = deferred<void>()
+      vi.mocked(addStudyPlanMaterial).mockReturnValueOnce(adding.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const add = form('Add material').getByRole('button', { name: 'Add' })
+
+      await user.type(form('Add material').getByRole('textbox', { name: 'Title' }), 'DDIA')
+      await user.click(add)
+      fireEvent.submit(add.closest('form')!)
+
+      expect(addStudyPlanMaterial).toHaveBeenCalledTimes(1)
+      expect(add).toBeDisabled()
+      for (const edit of detail().getAllByRole('button', { name: 'Edit material' }))
+        expect(edit).toBeDisabled()
+      await act(async () => adding.resolve())
+      expect(add).toBeEnabled()
+      expect(form('Add material').getByRole('textbox', { name: 'Title' })).toHaveValue('')
+    })
+
     it('clears the error on retry, on Edit and on Cancel', async () => {
       const invalid = '{"code":"invalid_url","message":"x"}'
       vi.mocked(addStudyPlanMaterial).mockRejectedValue(invalid)
@@ -1147,6 +1366,57 @@ describe('StudyPlanScreen', () => {
     await user.click(await screen.findByRole('button', { name: 'Try again' }))
 
     expect(await screen.findByRole('button', { name: /Kubernetes/ })).toBeInTheDocument()
+  })
+
+  it('keeps the newest plan when an older read finishes last', async () => {
+    const older = deferred<StudyPlan>()
+    const newer = deferred<StudyPlan>()
+    vi.mocked(getStudyPlan)
+      .mockResolvedValueOnce(planOf(YEAR, [KUBERNETES]))
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise)
+    const user = await renderScreen()
+    await screen.findByRole('button', { name: /Kubernetes/ })
+
+    await user.click(detail().getByLabelText('Helm'))
+    await user.click(detail().getByLabelText('Pods'))
+    await act(async () => newer.resolve(planOf(YEAR, [{ ...KUBERNETES, title: 'Newest' }])))
+    await act(async () => older.resolve(planOf(YEAR, [{ ...KUBERNETES, title: 'Oldest' }])))
+
+    expect(screen.getByRole('button', { name: /Newest/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Oldest/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps the screen on the newest plan when an older read fails last', async () => {
+    const older = deferred<StudyPlan>()
+    const newer = deferred<StudyPlan>()
+    vi.mocked(getStudyPlan)
+      .mockResolvedValueOnce(planOf(YEAR, [KUBERNETES]))
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise)
+    const user = await renderScreen()
+    await screen.findByRole('button', { name: /Kubernetes/ })
+
+    await user.click(detail().getByLabelText('Helm'))
+    await user.click(detail().getByLabelText('Pods'))
+    await act(async () => newer.resolve(planOf(YEAR, [{ ...KUBERNETES, title: 'Newest' }])))
+    await act(async () => older.reject(new Error('boom')))
+
+    expect(screen.getByRole('button', { name: /Newest/ })).toBeInTheDocument()
+  })
+
+  it('leaves a failure of one year off the screen of the next', async () => {
+    const creating = deferred<void>()
+    vi.mocked(getStudyPlan).mockImplementation((year) => Promise.resolve(noPlan(year)))
+    vi.mocked(createStudyPlan).mockReturnValueOnce(creating.promise)
+    const user = await renderScreen()
+
+    await user.click(await screen.findByRole('button', { name: `Create plan ${YEAR}` }))
+    await user.click(screen.getByRole('button', { name: 'Next year' }))
+    await screen.findByRole('button', { name: `Create plan ${YEAR + 1}` })
+    await act(async () => creating.reject('{"code":"plan_exists","message":"x"}'))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('speaks Portuguese with the profile language pt', async () => {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AlertTriangle, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -34,6 +34,10 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
   const [title, setTitle] = useState(topic.title)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // A save is on its way: the editors wait for it and the refreshed topic, so
+  // no update is built from a topic the previous one already changed.
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
 
   const current: StudyPlanTopicInput = {
     title: topic.title,
@@ -42,19 +46,34 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
     status: topic.status,
   }
 
-  async function update(change: Partial<StudyPlanTopicInput>) {
+  // The title sent is always the one on screen, so a status or month change
+  // never brings back a title the user has just replaced.
+  async function update(change: Partial<StudyPlanTopicInput> = {}): Promise<boolean> {
+    if (savingRef.current) return false
+    savingRef.current = true
+    setSaving(true)
     setError(null)
     try {
-      await updateStudyPlanTopic(topic.id, { ...current, ...change })
+      await updateStudyPlanTopic(topic.id, { ...current, title: title.trim(), ...change })
+      await onChanged()
+      return true
     } catch (err) {
       setError(studyPlanErrorMessage(err))
-      return
+      return false
+    } finally {
+      savingRef.current = false
+      setSaving(false)
     }
-    await onChanged()
   }
 
-  function saveTitle() {
-    if (title !== topic.title) void update({ title })
+  // The backend trims the title, so compare and show it trimmed: a trailing
+  // space never makes every later blur save again. Text typed while it saved
+  // stays as typed.
+  async function saveTitle() {
+    const sent = title
+    const trimmed = sent.trim()
+    if (trimmed === topic.title) return
+    if (await update()) setTitle((typed) => (typed === sent ? trimmed : typed))
   }
 
   async function remove() {
@@ -75,6 +94,7 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
       value={String(value)}
       options={months}
       onChange={(next) => void update({ [key]: Number(next) })}
+      disabled={saving}
     />
   )
 
@@ -89,9 +109,9 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
           <Input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            onBlur={saveTitle}
+            onBlur={() => void saveTitle()}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') saveTitle()
+              if (event.key === 'Enter') void saveTitle()
             }}
             className="font-heading h-10 text-xl font-bold text-foreground normal-case"
           />
@@ -103,6 +123,7 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
           value={topic.status}
           options={STUDY_PLAN_STATUSES.map((status) => [status, t(`status.${status}`)])}
           onChange={(status) => void update({ status })}
+          disabled={saving}
         />
         <Button
           type="button"

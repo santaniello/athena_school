@@ -11,6 +11,7 @@ interface PlanSelectProps<T extends string> {
   value: T
   options: [T, string][]
   onChange: (value: T) => void
+  disabled?: boolean
 }
 
 // A labelled dropdown of the Study Plan screen (months, status, material kind),
@@ -21,11 +22,12 @@ export function PlanSelect<T extends string>({
   value,
   options,
   onChange,
+  disabled,
 }: PlanSelectProps<T>) {
   return (
     <div className="flex flex-col gap-1 text-xs font-bold text-muted-foreground">
       <span aria-hidden="true">{label}</span>
-      <Select value={value} onValueChange={(next) => onChange(next as T)}>
+      <Select value={value} onValueChange={(next) => onChange(next as T)} disabled={disabled}>
         <SelectTrigger aria-label={label} className="min-w-28">
           <SelectValue />
         </SelectTrigger>

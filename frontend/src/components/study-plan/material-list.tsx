@@ -33,6 +33,9 @@ export function MaterialList({ topic, onChanged }: MaterialListProps) {
   const [form, setForm] = useState<StudyPlanMaterialInput>(EMPTY_FORM)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // A save is on its way: no second submit and no switching to another edit,
+  // so its completion never clears a draft started meanwhile.
+  const [saving, setSaving] = useState(false)
 
   function reset() {
     setForm(EMPTY_FORM)
@@ -42,12 +45,16 @@ export function MaterialList({ topic, onChanged }: MaterialListProps) {
 
   async function save(event: FormEvent) {
     event.preventDefault()
+    if (saving) return
+    setSaving(true)
     try {
       if (editingId) await updateStudyPlanMaterial(editingId, form)
       else await addStudyPlanMaterial(topic.id, form)
     } catch (err) {
       setError(studyPlanErrorMessage(err))
       return
+    } finally {
+      setSaving(false)
     }
     reset()
     await onChanged()
@@ -103,6 +110,7 @@ export function MaterialList({ topic, onChanged }: MaterialListProps) {
               variant="ghost"
               size="icon-xs"
               aria-label={t('materials.editLabel')}
+              disabled={saving}
               onClick={() => {
                 setEditingId(material.id)
                 setForm({ kind: material.kind, title: material.title, url: material.url })
@@ -162,7 +170,7 @@ export function MaterialList({ topic, onChanged }: MaterialListProps) {
               {t('materials.cancel')}
             </Button>
           )}
-          <Button type="submit" variant="outline">
+          <Button type="submit" variant="outline" disabled={saving}>
             {editingId ? t('materials.save') : t('materials.add')}
           </Button>
         </div>

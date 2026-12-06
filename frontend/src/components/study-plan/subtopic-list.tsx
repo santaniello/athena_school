@@ -74,15 +74,21 @@ export function SubtopicList({ topic, onChanged, onSuggestCompletion }: Subtopic
 
   async function add(event: FormEvent) {
     event.preventDefault()
-    if (await run(() => addStudyPlanSubtopic(topic.id, newTitle))) setNewTitle('')
+    const submitted = newTitle
+    // Clear only the title that was sent, never one typed while it was saving.
+    if (await run(() => addStudyPlanSubtopic(topic.id, submitted)))
+      setNewTitle((typed) => (typed === submitted ? '' : typed))
   }
 
   async function rename(event: FormEvent) {
     event.preventDefault()
     // Stryker disable next-line ConditionalExpression: the rename form only exists while a subtopic is being edited.
     if (!editing) return
-    const { id, title } = editing
-    if (await run(() => renameStudyPlanSubtopic(topic.id, id, title))) setEditing(null)
+    const saved = editing
+    // Close only the edit that was saved, never one opened or changed while it
+    // was saving: every keystroke or Rename click makes a new editing object.
+    if (await run(() => renameStudyPlanSubtopic(topic.id, saved.id, saved.title)))
+      setEditing((open) => (open === saved ? null : open))
   }
 
   const last = topic.subtopics.length - 1
@@ -112,6 +118,8 @@ export function SubtopicList({ topic, onChanged, onSuggestCompletion }: Subtopic
               id={`subtopic-${subtopic.id}`}
               checked={subtopic.status === 'DONE'}
               onChange={() => void toggle(subtopic.id)}
+              // The label gives way to the rename form while editing; keep the name.
+              aria-label={subtopic.title}
               className="app-checkbox size-4 shrink-0"
             />
             {editing?.id === subtopic.id ? (

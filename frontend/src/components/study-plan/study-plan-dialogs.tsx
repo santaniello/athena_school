@@ -113,13 +113,19 @@ function NewTopicForm({
   const [startMonth, setStartMonth] = useState(defaultMonth)
   const [endMonth, setEndMonth] = useState(defaultMonth)
   const [error, setError] = useState<string | null>(null)
+  // Creating is on its way: a second click or Enter never creates a twin.
+  const [creating, setCreating] = useState(false)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (creating) return
+    setCreating(true)
     try {
       await onCreate({ title, startMonth, endMonth, status: 'NOT_STARTED' })
     } catch (err) {
       setError(studyPlanErrorMessage(err))
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -148,7 +154,9 @@ function NewTopicForm({
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t('newTopic.cancel')}
         </Button>
-        <Button type="submit">{t('newTopic.create')}</Button>
+        <Button type="submit" disabled={creating}>
+          {t('newTopic.create')}
+        </Button>
       </DialogFooter>
     </form>
   )

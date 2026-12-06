@@ -21,6 +21,7 @@ export const studyPlanEn = {
   deletePlan: {
     button: 'Delete plan',
     title: 'Delete the {{year}} plan?',
+    description_zero: 'Delete the {{year}} plan? It has no topics.',
     description_one: 'Delete the {{year}} plan and its {{count}} topic? This cannot be undone.',
     description_other: 'Delete the {{year}} plan and its {{count}} topics? This cannot be undone.',
     cancel: 'Cancel',
@@ -134,6 +135,9 @@ export const studyPlanEn = {
     invalid_status: 'Invalid status.',
     invalid_material_kind: 'Invalid material kind.',
     invalid_url: 'The link must be an http or https address.',
+    invalid_direction: 'Invalid direction.',
+    invalid_input: 'Invalid input.',
+    unavailable: 'The study plan is not available right now.',
     generic: 'Something went wrong. Try again.',
   },
 }

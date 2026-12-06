@@ -220,6 +220,9 @@ const ERROR_CODES = [
   'invalid_status',
   'invalid_material_kind',
   'invalid_url',
+  'invalid_direction',
+  'invalid_input',
+  'unavailable',
 ]
 
 // Wails rejects with the Go error's text, as a string or wrapped in an Error;

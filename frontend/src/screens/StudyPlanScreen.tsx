@@ -42,15 +42,20 @@ function StudyPlanScreen() {
   const [completionId, setCompletionId] = useState<string | null>(null)
   // The year on screen, so a read that finishes after a year change is dropped.
   const yearRef = useRef(year)
+  // Each read gets a number; only the latest one may touch the screen, so a
+  // slow, older read never replaces the plan of a newer one.
+  const readRef = useRef(0)
 
   // Stryker disable ArrayDeclaration: refresh reads the year from the ref, so it never needs to change.
   const refresh = useCallback(async () => {
     const shown = yearRef.current
+    const read = ++readRef.current
+    const current = () => readRef.current === read && yearRef.current === shown
     try {
       const next = await getStudyPlan(shown)
-      if (yearRef.current === shown) setPlan({ state: 'ready', plan: next })
+      if (current()) setPlan({ state: 'ready', plan: next })
     } catch {
-      if (yearRef.current === shown) setPlan({ state: 'failed' })
+      if (current()) setPlan({ state: 'failed' })
     }
   }, [])
   // Stryker restore ArrayDeclaration
@@ -73,11 +78,13 @@ function StudyPlanScreen() {
   }
 
   async function run(action: () => Promise<void>) {
+    const shown = yearRef.current
     setError(null)
     try {
       await action()
     } catch (err) {
-      setError(studyPlanErrorMessage(err))
+      // The user may have moved to another year meanwhile; its screen stays clean.
+      if (yearRef.current === shown) setError(studyPlanErrorMessage(err))
       return
     }
     await refresh()

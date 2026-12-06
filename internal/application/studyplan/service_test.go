@@ -3,10 +3,12 @@ package studyplan
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	domain "github.com/santaniello/athena/internal/domain/studyplan"
@@ -277,6 +279,66 @@ func TestToggleSubtopic_savesAndReturnsTheSuggestion(t *testing.T) {
 	// Then the checklist is saved and completion is suggested, status untouched
 	require.NoError(t, err)
 	assert.True(t, suggest)
+}
+
+func TestToggleSubtopic_concurrentChecksDoNotUndoEachOther(t *testing.T) {
+	// Given a topic with two pending subtopics, stored in memory, and a first
+	// save that holds on until the second check had its chance to read
+	service, repo := newService(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	stored := domain.Topic{ID: "t1", Title: "Go", StartMonth: 1, EndMonth: 2, Status: domain.StatusNotStarted,
+		Subtopics: []domain.Subtopic{
+			{ID: "a", TopicID: "t1", Title: "A", Status: domain.SubtopicPending, Position: 0},
+			{ID: "b", TopicID: "t1", Title: "B", Status: domain.SubtopicPending, Position: 1},
+		}}
+	repo.EXPECT().GetTopic(ctx, "t1").RunAndReturn(func(context.Context, string) (domain.Topic, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		copied := stored
+		copied.Subtopics = append([]domain.Subtopic(nil), stored.Subtopics...)
+		return copied, nil
+	}).Times(2)
+	firstSave := make(chan struct{})
+	release := make(chan struct{})
+	var saves int
+	// The checklist saved differs per call, so the in-memory store checks it.
+	repo.EXPECT().SaveSubtopics(ctx, "t1", mock.Anything).RunAndReturn(func(_ context.Context, _ string, subtopics []domain.Subtopic) error {
+		mu.Lock()
+		saves++
+		first := saves == 1
+		mu.Unlock()
+		if first {
+			close(firstSave)
+			<-release
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		stored.Subtopics = subtopics
+		return nil
+	}).Times(2)
+
+	// When a and b are checked at the same time
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, err := service.ToggleSubtopic(ctx, "t1", "a")
+		assert.NoError(t, err)
+	}()
+	<-firstSave
+	go func() {
+		defer wg.Done()
+		_, err := service.ToggleSubtopic(ctx, "t1", "b")
+		assert.NoError(t, err)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	// Then both stay checked
+	assert.Equal(t, domain.SubtopicDone, stored.Subtopics[0].Status)
+	assert.Equal(t, domain.SubtopicDone, stored.Subtopics[1].Status)
 }
 
 func TestSubtopicChanges_doNotSaveOnADomainError(t *testing.T) {

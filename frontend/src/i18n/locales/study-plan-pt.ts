@@ -21,6 +21,7 @@ export const studyPlanPt: typeof studyPlanEn = {
   deletePlan: {
     button: 'Excluir plano',
     title: 'Excluir o plano de {{year}}?',
+    description_zero: 'Excluir o plano de {{year}}? Ele não tem assuntos.',
     description_one:
       'Excluir o plano de {{year}} e seu {{count}} assunto? Essa ação não pode ser desfeita.',
     description_other:
@@ -137,6 +138,9 @@ export const studyPlanPt: typeof studyPlanEn = {
     invalid_status: 'Status inválido.',
     invalid_material_kind: 'Tipo de material inválido.',
     invalid_url: 'O link deve ser um endereço http ou https.',
+    invalid_direction: 'Direção inválida.',
+    invalid_input: 'Dados inválidos.',
+    unavailable: 'O plano de estudos não está disponível agora.',
     generic: 'Algo deu errado. Tente de novo.',
   },
 }
