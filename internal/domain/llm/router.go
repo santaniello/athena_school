@@ -44,6 +44,10 @@ const (
 	// specs/phases/phase-05-progress/04-topic-insights.md). Its output is read
 	// by the user, so it is routed medium.
 	TaskProgressInsight TaskType = "progress_insight"
+	// TaskLearningSummary writes the Learning summary of a study session (see
+	// specs/phases/phase-04-tutor/07-learning-summary-generation.md). Its
+	// output is read by the user, so it is routed medium.
+	TaskLearningSummary TaskType = "learning_summary"
 )
 
 // Tier is a cost/capability class of model.
@@ -77,7 +81,7 @@ func TierFor(task TaskType) Tier {
 	switch task {
 	case TaskOnboarding, TaskQueryEnrichment, TaskConversationSummary:
 		return TierCheap
-	case TaskStudy, TaskChallengeFeedback, TaskNoteFormatting, TaskArchitectureLab, TaskQuiz, TaskMindMap, TaskProgressInsight:
+	case TaskStudy, TaskChallengeFeedback, TaskNoteFormatting, TaskArchitectureLab, TaskQuiz, TaskMindMap, TaskProgressInsight, TaskLearningSummary:
 		return TierMedium
 	case TaskInterviewEvaluation, TaskComplexReasoning:
 		return TierPremium

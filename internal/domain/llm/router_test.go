@@ -90,6 +90,17 @@ func TestTierFor_returnsMedium_forNoteFormattingTask(t *testing.T) {
 	assert.Equal(t, TierMedium, tier)
 }
 
+func TestTierFor_returnsMedium_forLearningSummaryTask(t *testing.T) {
+	// Given the learning summary task, whose output the user reads
+	task := TaskLearningSummary
+
+	// When
+	tier := TierFor(task)
+
+	// Then
+	assert.Equal(t, TierMedium, tier)
+}
+
 func TestTierFor_returnsMedium_forUnrecognizedTaskType(t *testing.T) {
 	// Given a task type that does not appear in the tier table
 	unknown := TaskType("something_future_specs_add_later")
