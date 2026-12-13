@@ -13,6 +13,8 @@ export function AnswerDefenseQuestion(arg1:string,arg2:string):Promise<desktop.D
 
 export function CancelChallengeGeneration():Promise<void>;
 
+export function CancelLearningSummaryGeneration():Promise<void>;
+
 export function CancelMindMapGeneration():Promise<void>;
 
 export function CancelQuizGeneration():Promise<void>;
@@ -59,6 +61,8 @@ export function GenerateCanonicalChallenge(arg1:string,arg2:string):Promise<desk
 
 export function GenerateChallenge(arg1:string,arg2:string,arg3:string):Promise<desktop.ChallengeSummaryDTO>;
 
+export function GenerateLearningSummary(arg1:string):Promise<desktop.LearningSummaryStateDTO>;
+
 export function GenerateMindMap(arg1:string):Promise<desktop.MindMapSummaryDTO>;
 
 export function GenerateProgressFolderInsight(arg1:string):Promise<desktop.ProgressInsightStateResult>;
@@ -76,6 +80,8 @@ export function GetDefense(arg1:string):Promise<desktop.DefenseDTO>;
 export function GetEvaluation(arg1:string):Promise<desktop.EvaluationDTO>;
 
 export function GetKnowledgeIndexStatus():Promise<desktop.IndexStatusResult>;
+
+export function GetLearningSummary(arg1:string):Promise<desktop.LearningSummaryStateDTO>;
 
 export function GetMindMap(arg1:string):Promise<desktop.MindMapDTO>;
 

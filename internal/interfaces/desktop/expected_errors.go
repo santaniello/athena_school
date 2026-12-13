@@ -15,3 +15,8 @@ func ExpectedQuizError(err error) bool { return toQuizError(err).Code != quizCod
 
 // ExpectedMindMapError reports whether err is answered with a specific mind map error code.
 func ExpectedMindMapError(err error) bool { return toMindMapError(err).Code != mindMapCodeInternal }
+
+// ExpectedLearningSummaryError reports whether err is answered with a specific learning summary error code.
+func ExpectedLearningSummaryError(err error) bool {
+	return toLearningSummaryError(err).Code != learningSummaryCodeInternal
+}

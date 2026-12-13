@@ -12,6 +12,8 @@ import { progressTabEn } from './locales/progress-tab-en'
 import { progressTabPt } from './locales/progress-tab-pt'
 import { materialsEn } from './locales/materials-en'
 import { materialsPt } from './locales/materials-pt'
+import { learningSummaryEn } from './locales/learning-summary-en'
+import { learningSummaryPt } from './locales/learning-summary-pt'
 
 // The dotted path of every string of a locale.
 function keysOf(tree: object, prefix = ''): string[] {
@@ -173,6 +175,27 @@ describe('materials locales', () => {
     expect(i18n.t('title', { ns: 'materials' })).toBe('Session materials')
     setLabLanguage('pt')
     expect(i18n.t('title', { ns: 'materials' })).toBe('Materiais da sessão')
+    setLabLanguage('en')
+  })
+})
+
+describe('learning summary locales', () => {
+  it('have the same keys in English and Portuguese', () => {
+    expect(keysOf(learningSummaryPt).sort()).toEqual(keysOf(learningSummaryEn).sort())
+  })
+
+  it('use the same placeholders in both languages', () => {
+    const english = new Map(leaves(learningSummaryEn))
+    for (const [key, text] of leaves(learningSummaryPt)) {
+      expect(placeholdersOf(text), key).toEqual(placeholdersOf(english.get(key) ?? ''))
+    }
+  })
+
+  it('follow the profile language through the learning summary namespace', () => {
+    setLabLanguage('en')
+    expect(i18n.t('title', { ns: 'learningSummary' })).toBe('Learning summary')
+    setLabLanguage('pt')
+    expect(i18n.t('title', { ns: 'learningSummary' })).toBe('Resumo do aprendizado')
     setLabLanguage('en')
   })
 })

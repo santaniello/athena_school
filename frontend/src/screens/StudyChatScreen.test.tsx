@@ -35,6 +35,7 @@ import {
   type StudyMessagePage,
   type StudySourcesEvent,
 } from '@/lib/study'
+import { getLearningSummary } from '@/lib/learning-summary'
 import { setSentinelVisible, setSentinelVisibleOnObserve } from '@/test/intersection-observer'
 import StudyChatScreen from './StudyChatScreen'
 
@@ -51,6 +52,11 @@ vi.mock('@/lib/exercise', async (importOriginal) => ({
   onExerciseOfferResolved: () => () => {},
 }))
 
+vi.mock('@/lib/learning-summary', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/learning-summary')>()),
+  getLearningSummary: vi.fn(),
+  onLearningSummaryFinished: () => () => {},
+}))
 vi.mock('@/lib/quiz', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/quiz')>()),
   onQuizOfferResolved: () => () => {},
@@ -2653,6 +2659,31 @@ describe('StudyChatScreen — summary marker', () => {
     // Then the dialog shows the concept and read this session's progress
     expect(await screen.findByText('mutex')).toBeInTheDocument()
     expect(getStudySessionProgress).toHaveBeenCalledWith('session-1')
+  })
+
+  it('opens the learning summary of the current session from an English button', async () => {
+    // Given a resumed session in a Portuguese profile, with a stored learning summary
+    setLabLanguage('pt')
+    await renderResumed(['m1', 'm2'], '')
+    expect(getLearningSummary).not.toHaveBeenCalled()
+    vi.mocked(getLearningSummary).mockResolvedValueOnce({
+      summary: {
+        content: '## Conceitos aprendidos\n- mutex',
+        model: 'anthropic/x',
+        language: 'pt',
+        createdAt: '2026-12-13T09:30:00Z',
+      },
+      stale: false,
+      generating: false,
+    })
+
+    // When opening it from the session controls
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Learning summary' }))
+
+    // Then the dialog shows this session's summary
+    expect(await screen.findByRole('heading', { name: 'Conceitos aprendidos' })).toBeInTheDocument()
+    expect(getLearningSummary).toHaveBeenCalledWith('session-1')
+    setLabLanguage('en')
   })
 
   it('keeps View summary disabled for a session without a summary', async () => {

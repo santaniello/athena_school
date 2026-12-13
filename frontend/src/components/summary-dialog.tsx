@@ -1,6 +1,4 @@
 import { useEffect, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import {
   Dialog,
   DialogContent,
@@ -8,6 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { SafeMarkdown } from '@/components/safe-markdown'
 import { getStudySessionSummary, type StudySummary } from '@/lib/study'
 
 interface SummaryDialogProps {
@@ -20,15 +19,6 @@ type SummaryState =
   | { status: 'loading' }
   | { status: 'error'; message: string }
   | { status: 'ready'; summary: StudySummary }
-
-// The summary is untrusted LLM output: react-markdown never renders raw HTML,
-// links are flattened to their text so nothing in it is clickable, and images
-// are replaced by their alt text so opening the dialog never calls a remote
-// host (a poisoned summary could otherwise carry conversation data in a URL).
-const SUMMARY_COMPONENTS = {
-  a: ({ children }: { children?: React.ReactNode }) => <span>{children}</span>,
-  img: ({ alt }: { alt?: string }) => <span>{alt}</span>,
-}
 
 // Mounted only while the dialog is open, so every opening reads the current
 // summary and a closed dialog holds none.
@@ -64,9 +54,7 @@ function SummaryBody({ sessionId }: { sessionId: string }) {
   }
   return (
     <div className="thin-scroll max-h-[60vh] space-y-2 overflow-y-auto pr-2 text-sm [&_h2]:mt-3 [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={SUMMARY_COMPONENTS}>
-        {state.summary.content}
-      </ReactMarkdown>
+      <SafeMarkdown content={state.summary.content} />
     </div>
   )
 }
