@@ -107,8 +107,16 @@ function LearningSummaryBody({
           </Button>
         </div>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-1">
+        <div className="flex items-center justify-between gap-3 border-b pb-3">
+          <div className="min-w-0 space-y-1">
+            {summary && (
+              <p className="text-xs text-muted-foreground">
+                {t('generatedAt', {
+                  date: formatLearningSummaryDate(summary.createdAt),
+                  model: summary.model,
+                })}
+              </p>
+            )}
             {error && <p className="text-destructive">{error}</p>}
             {!error && summary && current.stale && (
               <p className="text-amber-600 dark:text-amber-400">{t('stale')}</p>
@@ -116,23 +124,20 @@ function LearningSummaryBody({
             {!error && !summary && <p className="text-muted-foreground">{t('empty')}</p>}
             {isStreaming && <p className="text-xs text-muted-foreground">{t('waitForReply')}</p>}
           </div>
-          <Button size="sm" disabled={isStreaming} onClick={() => void generate()}>
+          <Button
+            size="sm"
+            className="shrink-0"
+            disabled={isStreaming}
+            onClick={() => void generate()}
+          >
             {t(actionLabel)}
           </Button>
         </div>
       )}
       {summary && (
-        <>
-          <p className="text-xs text-muted-foreground">
-            {t('generatedAt', {
-              date: formatLearningSummaryDate(summary.createdAt),
-              model: summary.model,
-            })}
-          </p>
-          <div className="thin-scroll max-h-[60vh] space-y-2 overflow-y-auto pr-2 [&_h2]:mt-3 [&_h2]:font-semibold [&_ul]:list-disc [&_ul]:pl-5">
-            <SafeMarkdown content={summary.content} />
-          </div>
-        </>
+        <div className="thin-scroll max-h-[60vh] space-y-2 overflow-y-auto pr-2 [&_h2]:mt-3 [&_h2]:font-semibold [&_h2]:first:mt-0 [&_ul]:list-disc [&_ul]:pl-5">
+          <SafeMarkdown content={summary.content} />
+        </div>
       )}
     </div>
   )
