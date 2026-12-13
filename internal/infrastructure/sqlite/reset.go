@@ -52,6 +52,7 @@ func (r *Resetter) Reset(ctx context.Context) error {
 		{`DELETE FROM study_plan_subtopics`, nil},
 		{`DELETE FROM study_plan_topics`, nil},
 		{`DELETE FROM study_plans`, nil},
+		{`DELETE FROM learning_summaries`, nil},
 		{`DELETE FROM topic_insights`, nil},
 		{`DELETE FROM folder_insights`, nil},
 		{`DELETE FROM concept_evidence`, nil},
