@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
+  FactoryReset,
   GetModelSettings,
   HasOpenRouterKey,
   GetPassScore,
@@ -14,6 +15,7 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   SaveOpenRouterKey: vi.fn(),
   HasOpenRouterKey: vi.fn(),
   ResetLocalData: vi.fn(),
+  FactoryReset: vi.fn(),
   GetModelSettings: vi.fn(),
   SaveModelSettings: vi.fn(),
   ListSelectableModels: vi.fn(),
@@ -113,32 +115,54 @@ describe('SettingsScreen', () => {
     expect(screen.queryByLabelText('Maximum items per extraction')).not.toBeInTheDocument()
   })
 
-  it('opens the reset confirmation dialog from the Danger zone button', async () => {
+  it('opens the reset dialog from the Danger zone button', async () => {
     // Given the settings screen
     const user = userEvent.setup()
     render(<SettingsScreen />)
 
-    // When clicking "Reset local data"
-    await user.click(screen.getByRole('button', { name: 'Reset local data' }))
+    // When clicking "Reset data…"
+    await user.click(screen.getByRole('button', { name: 'Reset data…' }))
 
-    // Then the confirmation dialog appears
-    expect(await screen.findByText('Reset local data?')).toBeInTheDocument()
+    // Then the dialog with both choices appears
+    expect(await screen.findByText('Choose a reset')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Factory reset' })).toBeInTheDocument()
   })
 
-  it('calls the reset binding when the dialog is confirmed', async () => {
-    // Given the confirmation dialog is open, and the binding never resolves
-    // during this assertion
+  async function openAndChoose(user: ReturnType<typeof userEvent.setup>, choice: string) {
+    await user.click(screen.getByRole('button', { name: 'Reset data…' }))
+    await screen.findByText('Choose a reset')
+    await user.click(screen.getByRole('radio', { name: choice }))
+  }
+
+  it('calls the reset local data binding when that choice is confirmed', async () => {
+    // Given the dialog is open, and the binding never resolves during this assertion
     vi.mocked(ResetLocalData).mockReturnValueOnce(new Promise(() => {}))
     const user = userEvent.setup()
     render(<SettingsScreen />)
-    await user.click(screen.getByRole('button', { name: 'Reset local data' }))
-    await screen.findByText('Reset local data?')
+    await openAndChoose(user, 'Reset local data')
 
     // When confirming inside the dialog
     await user.click(screen.getByRole('button', { name: 'Yes, reset local data' }))
 
-    // Then the binding is called and the dialog reports progress
+    // Then only that binding is called and the dialog reports progress
     expect(ResetLocalData).toHaveBeenCalledOnce()
+    expect(FactoryReset).not.toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: 'Resetting...' })).toBeDisabled()
+  })
+
+  it('calls the factory reset binding when that choice is confirmed', async () => {
+    // Given the dialog is open, and the binding never resolves during this assertion
+    vi.mocked(FactoryReset).mockReturnValueOnce(new Promise(() => {}))
+    const user = userEvent.setup()
+    render(<SettingsScreen />)
+    await openAndChoose(user, 'Factory reset')
+
+    // When confirming inside the dialog
+    await user.click(screen.getByRole('button', { name: 'Yes, factory reset' }))
+
+    // Then only the factory binding is called
+    expect(FactoryReset).toHaveBeenCalledOnce()
+    expect(ResetLocalData).not.toHaveBeenCalled()
     expect(await screen.findByRole('button', { name: 'Resetting...' })).toBeDisabled()
   })
 
@@ -147,8 +171,7 @@ describe('SettingsScreen', () => {
     vi.mocked(ResetLocalData).mockRejectedValueOnce(new Error('sqlite: resetting local data: boom'))
     const user = userEvent.setup()
     render(<SettingsScreen />)
-    await user.click(screen.getByRole('button', { name: 'Reset local data' }))
-    await screen.findByText('Reset local data?')
+    await openAndChoose(user, 'Reset local data')
 
     // When confirming
     await user.click(screen.getByRole('button', { name: 'Yes, reset local data' }))
@@ -158,18 +181,34 @@ describe('SettingsScreen', () => {
     expect(await screen.findByRole('button', { name: 'Yes, reset local data' })).toBeEnabled()
   })
 
-  it('closes the reset dialog when Cancel is clicked', async () => {
-    // Given the confirmation dialog is open
+  it('shows an inline error when the factory reset binding rejects', async () => {
+    // Given a rejected factory reset
+    vi.mocked(FactoryReset).mockRejectedValueOnce(new Error('reset: deleting the profile: boom'))
     const user = userEvent.setup()
     render(<SettingsScreen />)
-    await user.click(screen.getByRole('button', { name: 'Reset local data' }))
-    await screen.findByText('Reset local data?')
+    await openAndChoose(user, 'Factory reset')
+
+    // When confirming
+    await user.click(screen.getByRole('button', { name: 'Yes, factory reset' }))
+
+    // Then the error is shown and the choice can be confirmed again
+    expect(await screen.findByText('reset: deleting the profile: boom')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Yes, factory reset' })).toBeEnabled()
+  })
+
+  it('closes the reset dialog when Cancel is clicked', async () => {
+    // Given the dialog is open
+    const user = userEvent.setup()
+    render(<SettingsScreen />)
+    await user.click(screen.getByRole('button', { name: 'Reset data…' }))
+    await screen.findByText('Choose a reset')
 
     // When cancelling
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
 
-    // Then the dialog closes without calling the binding
-    expect(screen.queryByText('Reset local data?')).not.toBeInTheDocument()
+    // Then the dialog closes without calling any binding
+    expect(screen.queryByText('Choose a reset')).not.toBeInTheDocument()
     expect(ResetLocalData).not.toHaveBeenCalled()
+    expect(FactoryReset).not.toHaveBeenCalled()
   })
 })

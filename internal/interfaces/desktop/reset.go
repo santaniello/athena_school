@@ -14,3 +14,18 @@ func (a *App) ResetLocalData() error {
 	a.reloadApp(a.ctx)
 	return nil
 }
+
+// FactoryReset does what ResetLocalData does and also erases the onboarding
+// profile, the usage history and the OpenRouter key, so the app comes back
+// on the key gate and onboarding — see
+// specs/phases/phase-01-desktop-mvp/16-factory-reset.md. The live LLM client
+// forgets its key too, then the app reloads; a failure returns without
+// reloading.
+func (a *App) FactoryReset() error {
+	if err := a.reset.FactoryReset(a.ctx); err != nil {
+		return err
+	}
+	a.apiKeyUpdater.SetAPIKey("")
+	a.reloadApp(a.ctx)
+	return nil
+}

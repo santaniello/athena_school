@@ -57,6 +57,8 @@ export function EvaluateDefense(arg1:string):Promise<desktop.OutcomeDTO>;
 
 export function ExportCanonicalProblems():Promise<string>;
 
+export function FactoryReset():Promise<void>;
+
 export function GenerateCanonicalChallenge(arg1:string,arg2:string):Promise<desktop.ChallengeSummaryDTO>;
 
 export function GenerateChallenge(arg1:string,arg2:string,arg3:string):Promise<desktop.ChallengeSummaryDTO>;

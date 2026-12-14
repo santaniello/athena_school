@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	domainreset "github.com/santaniello/athena/internal/domain/reset"
 	"github.com/santaniello/athena/internal/domain/studyplan"
 )
 
@@ -304,7 +305,7 @@ func TestReset_clearsEveryStudyPlan(t *testing.T) {
 	require.NoError(t, repo.CreateMaterial(ctx, studyplan.Material{ID: "m1", TopicID: "t1", Kind: studyplan.KindOther, Title: "x", CreatedAt: studyPlanEpoch}))
 
 	// When local data is reset
-	require.NoError(t, NewResetter(db).Reset(ctx))
+	require.NoError(t, NewResetter(db).Reset(ctx, domainreset.ScopeContent))
 
 	// Then no study plan row is left
 	for _, table := range []string{"study_plans", "study_plan_topics", "study_plan_subtopics", "study_plan_materials"} {

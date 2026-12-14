@@ -73,3 +73,40 @@ func TestStore_Load_returnsErrorWhenNoProfileExists(t *testing.T) {
 	// Then it returns an error instead of a zero-value profile
 	assert.Error(t, err)
 }
+
+func TestStore_Delete_removesTheSavedProfile(t *testing.T) {
+	// Given a saved profile
+	store := NewStore(filepath.Join(t.TempDir(), "profile.json"))
+	require.NoError(t, store.Save(profile.UserProfile{Name: "Ana"}))
+
+	// When deleting it
+	require.NoError(t, store.Delete())
+
+	// Then there is no profile to load anymore
+	_, err := store.Load()
+	assert.Error(t, err)
+}
+
+func TestStore_Delete_succeedsWhenNoProfileExists(t *testing.T) {
+	// Given a store whose profile was never saved
+	store := NewStore(filepath.Join(t.TempDir(), "profile.json"))
+
+	// When deleting it
+	err := store.Delete()
+
+	// Then nothing is wrong: deleting is idempotent
+	assert.NoError(t, err)
+}
+
+func TestStore_Delete_failsWhenThePathCannotBeRemoved(t *testing.T) {
+	// Given a path that is a non-empty directory, which os.Remove refuses
+	dir := filepath.Join(t.TempDir(), "profile.json")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "child"), 0o700))
+	store := NewStore(dir)
+
+	// When deleting it
+	err := store.Delete()
+
+	// Then the failure is reported
+	assert.Error(t, err)
+}

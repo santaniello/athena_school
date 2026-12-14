@@ -304,7 +304,7 @@ func main() {
 	learningSummaryService.SetTracer(tracerOf("learning-summary", oplog.ExpectErrors(desktop.ExpectedLearningSummaryError)))
 
 	resetter := sqlite.NewResetter(db)
-	resetService := applicationreset.NewService(resetter, vectorStore, applicationreset.WithLogger(lifecycle.module("application")))
+	resetService := applicationreset.NewService(resetter, vectorStore, profiles, configStore, applicationreset.WithLogger(lifecycle.module("application")))
 
 	app := desktop.NewApp(
 		onboardingService, profiles, configStore, studyService, folderService, knowledgeService,

@@ -110,6 +110,10 @@ export function ExportCanonicalProblems() {
   return window['go']['desktop']['App']['ExportCanonicalProblems']();
 }
 
+export function FactoryReset() {
+  return window['go']['desktop']['App']['FactoryReset']();
+}
+
 export function GenerateCanonicalChallenge(arg1, arg2) {
   return window['go']['desktop']['App']['GenerateCanonicalChallenge'](arg1, arg2);
 }
