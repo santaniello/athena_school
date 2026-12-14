@@ -120,6 +120,19 @@ func TestValidateLearningSummary_acceptsTheThreeSectionsInOrder(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestValidateLearningSummary_acceptsCodeBlocksInsideSections(t *testing.T) {
+	// Given
+	content := "## Concepts learned\n``inline``\n    ```\n```md\n## Concepts learned\n```js\n```\n" +
+		"## Key points and definitions\n~~~~\n## Difficulties and gaps\n```\n~~~~\n" +
+		"## Difficulties and gaps\n- c\n"
+
+	// When
+	err := ValidateLearningSummary(content, learningHeadings)
+
+	// Then
+	assert.NoError(t, err)
+}
+
 func TestValidateLearningSummary_acceptsContentAtTheCap(t *testing.T) {
 	// Given
 	prefix := "## Concepts learned\n- a\n## Key points and definitions\n- b\n## Difficulties and gaps\n- "
@@ -147,6 +160,10 @@ func TestValidateLearningSummary_rejectsInvalidContent(t *testing.T) {
 		{"empty first body", "## Concepts learned\n\n## Key points and definitions\n- b\n## Difficulties and gaps\n- c"},
 		{"empty middle body", "## Concepts learned\n- a\n## Key points and definitions\n  \n## Difficulties and gaps\n- c"},
 		{"empty last body", "## Concepts learned\n- a\n## Key points and definitions\n- b\n## Difficulties and gaps\n \n"},
+		{"headings inside a backtick code block", "## Concepts learned\n- a\n```md\n## Key points and definitions\n- b\n## Difficulties and gaps\n- c\n```"},
+		{"headings inside a tilde code block", "## Concepts learned\n- a\n~~~\n## Key points and definitions\n- b\n## Difficulties and gaps\n- c\n~~~"},
+		{"headings after an unclosed code block", "## Concepts learned\n- a\n   ```\n## Key points and definitions\n- b\n## Difficulties and gaps\n- c"},
+		{"code block closed by a shorter fence", "## Concepts learned\n- a\n````\n```\n## Key points and definitions\n- b\n## Difficulties and gaps\n- c\n````"},
 		{"heading inside a line", "## Concepts learned\n- a\n- ## Key points and definitions\n- b\n## Difficulties and gaps\n- c"},
 	}
 	for _, tt := range tests {

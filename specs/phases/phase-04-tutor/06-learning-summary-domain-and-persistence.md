@@ -35,7 +35,9 @@ with the conversation summary of compaction (spec 2.24) or with the derived Sess
    headings, which the application chooses per language. `ValidateLearningSummary(content,
    headings)` requires each heading as a line of its own, exactly once and in order, each followed
    by a non-blank body before the next heading (a line such as `- none` counts), non-blank content
-   and at most `MaxLearningSummaryRunes` (16000) runes.
+   and at most `MaxLearningSummaryRunes` (16000) runes. Lines inside fenced code blocks (``` or
+   ~~~, closed by the same marker at least as long) are body, never headings, so a heading inside
+   a code block does not count as a section.
 5. **Splitting the conversation for a budget.** `SplitForBudget(messages, budget)` keeps the
    newest messages whose summed `EstimateTokens(content)` fits the budget and returns the older
    ones as overflow, both in conversation order. The newest message is always kept, even when it
@@ -79,7 +81,8 @@ CREATE TABLE IF NOT EXISTS learning_summaries (
   `UpdatedAt`, or a concept's newest proof time changes; it does not depend on the order of the
   concepts or the proofs.
 - Validation rejects blank content, content over the cap, a missing, duplicated or out-of-order
-  heading, and a heading with an empty body; it accepts the three sections in order.
+  heading, a heading with an empty body, and headings that only appear inside a code block; it
+  accepts the three sections in order, with code blocks in their bodies.
 - The split keeps everything when it fits, moves the oldest messages to the overflow when it does
   not, and always keeps the newest message.
 - The repository round-trips a summary, replaces it on a second save, loses it with its session

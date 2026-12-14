@@ -88,7 +88,8 @@ func LearningSummaryFingerprint(language, lastMessageID string, concepts []Conce
 // ValidateLearningSummary checks that content is not blank, has at most
 // MaxLearningSummaryRunes runes and has each of headings as a line of its own,
 // exactly once and in order, each followed by a non-blank line before the
-// next heading. It returns an error wrapping ErrInvalidLearningSummary.
+// next heading. Lines inside fenced code blocks are section body, never
+// headings. It returns an error wrapping ErrInvalidLearningSummary.
 func ValidateLearningSummary(content string, headings []string) error {
 	if strings.TrimSpace(content) == "" {
 		return fmt.Errorf("%w: blank content", ErrInvalidLearningSummary)
@@ -98,9 +99,14 @@ func ValidateLearningSummary(content string, headings []string) error {
 	}
 	next := 0
 	hasBody := true
+	fence := ""
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimRight(line, " \t\r")
-		index := indexOf(headings, line)
+		index := -1
+		if fence == "" {
+			index = indexOf(headings, line)
+		}
+		fence = nextFence(fence, line)
 		if index < 0 {
 			hasBody = hasBody || strings.TrimSpace(line) != ""
 			continue
@@ -121,6 +127,38 @@ func ValidateLearningSummary(content string, headings []string) error {
 		return fmt.Errorf("%w: %q has an empty body", ErrInvalidLearningSummary, headings[next-1])
 	}
 	return nil
+}
+
+// fenceOf returns the opening run of a Markdown code fence line (three or
+// more backticks or tildes, indented by at most three spaces), or "".
+func fenceOf(line string) string {
+	trimmed := strings.TrimLeft(line, " ")
+	if len(line)-len(trimmed) > 3 || trimmed == "" {
+		return ""
+	}
+	marker := trimmed[0]
+	if marker != '`' && marker != '~' {
+		return ""
+	}
+	run := len(trimmed) - len(strings.TrimLeft(trimmed, string(marker)))
+	if run < 3 {
+		return ""
+	}
+	return trimmed[:run]
+}
+
+// nextFence returns the fence still open after line, given the one open
+// before it: a line opens a fence when none is open, and closes the open one
+// with the same marker at least as long and nothing after it.
+func nextFence(open, line string) string {
+	run := fenceOf(line)
+	if open == "" {
+		return run
+	}
+	if run != "" && run[0] == open[0] && len(run) >= len(open) && strings.TrimSpace(line) == run {
+		return ""
+	}
+	return open
 }
 
 func indexOf(values []string, value string) int {
