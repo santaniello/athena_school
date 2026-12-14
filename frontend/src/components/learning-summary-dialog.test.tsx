@@ -285,6 +285,55 @@ describe('LearningSummaryDialog', () => {
     )
   })
 
+  it('reads the state again each time the user retries a failed first read', async () => {
+    // Given first reads that fail
+    let answer: (value: LearningSummaryState) => void = () => {}
+    vi.mocked(getLearningSummary)
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    render(<LearningSummaryDialog open sessionId="session-1" onClose={vi.fn()} />)
+    await screen.findByText('Could not load the learning summary.')
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await screen.findByText('Could not load the learning summary.')
+
+    // When the user retries again
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    // Then it loads again, and shows the state once it arrives
+    expect(screen.getByText('Loading the learning summary...')).toBeInTheDocument()
+    expect(screen.queryByText('Could not load the learning summary.')).not.toBeInTheDocument()
+    act(() => answer(state({ summary: SUMMARY })))
+    expect(await screen.findByRole('heading', { name: 'Concepts learned' })).toBeInTheDocument()
+    expect(getLearningSummary).toHaveBeenCalledTimes(3)
+  })
+
+  it('says when a later read fails, keeping the summary and no finished generation', async () => {
+    // Given a dialog reopened during a generation, with a previous summary
+    vi.mocked(getLearningSummary)
+      .mockResolvedValueOnce(state({ summary: SUMMARY, generating: true }))
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce(state({ summary: SUMMARY }))
+    render(<LearningSummaryDialog open sessionId="session-1" onClose={vi.fn()} />)
+    await screen.findByText(/Writing the summary/)
+
+    // When the generation ends and reading the state again fails
+    act(() => finishedHandler?.({ sessionId: 'session-1' }))
+
+    // Then the failure replaces the finished generation, and the summary stays
+    expect(await screen.findByText('Could not load the learning summary.')).toHaveClass(
+      'text-destructive',
+    )
+    expect(screen.queryByText(/Writing the summary/)).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Concepts learned' })).toBeInTheDocument()
+
+    // And retrying reads it again and clears the failure
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: 'Regenerate' })).toBeInTheDocument()
+    expect(screen.queryByText('Could not load the learning summary.')).not.toBeInTheDocument()
+    expect(getLearningSummary).toHaveBeenCalledTimes(3)
+  })
+
   it('ignores an answer that arrives after a newer one', async () => {
     // Given a first read that answers late and a second one that answers at once
     let answerLate: (value: LearningSummaryState) => void = () => {}

@@ -49,7 +49,9 @@ function LearningSummaryBody({
     let cancelled = false
     getLearningSummary(sessionId)
       .then((next) => {
-        if (!cancelled) setCurrent(next)
+        if (cancelled) return
+        setCurrent(next)
+        setLoadFailed(false)
       })
       .catch(() => {
         if (!cancelled) setLoadFailed(true)
@@ -69,6 +71,11 @@ function LearningSummaryBody({
     [sessionId],
   )
 
+  function reload() {
+    setLoadFailed(false)
+    setReloads((count) => count + 1)
+  }
+
   async function generate() {
     setPending(true)
     setError(null)
@@ -81,11 +88,20 @@ function LearningSummaryBody({
     }
   }
 
+  const loadFailure = (
+    <div className="flex items-center justify-between gap-3 border-b pb-3 text-sm">
+      <p className="text-destructive">{t('loadFailed')}</p>
+      <Button size="sm" variant="outline" className="shrink-0" onClick={reload}>
+        {t('retry')}
+      </Button>
+    </div>
+  )
+
   if (!current) {
-    return (
-      <p className={loadFailed ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
-        {t(loadFailed ? 'loadFailed' : 'loading')}
-      </p>
+    return loadFailed ? (
+      loadFailure
+    ) : (
+      <p className="text-sm text-muted-foreground">{t('loading')}</p>
     )
   }
 
@@ -95,7 +111,11 @@ function LearningSummaryBody({
 
   return (
     <div className="space-y-3 text-sm">
-      {generating ? (
+      {/* A failed read leaves current behind, so its generating flag may
+          belong to a generation that has already ended. */}
+      {loadFailed && !pending ? (
+        loadFailure
+      ) : generating ? (
         <div className="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
           <span className="text-muted-foreground">{t('generating')}</span>
           <Button
