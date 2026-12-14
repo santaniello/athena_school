@@ -288,6 +288,21 @@ func main() {
 		applicationprogress.WithFolderInsights(sqlite.NewFolderInsightRepository(db), applicationprogress.NewFolderInsightGenerator(llmClient)),
 	)
 
+	learningSummaryService := study.NewLearningSummaryService(study.LearningSummaryDeps{
+		Sessions:              studySessions,
+		Messages:              studyMessages,
+		ConversationSummaries: sqlite.NewConversationSummaryRepository(db),
+		Concepts:              sqlite.NewConceptStateRepository(db),
+		Evidence:              sqlite.NewEvidenceRepository(db),
+		LearningSummaries:     sqlite.NewLearningSummaryRepository(db),
+		Notes:                 knowledgeService,
+		Profiles:              profiles,
+		LLM:                   llmClient,
+		Summarizer:            study.NewSummarizer(llmClient, profiles, study.WithSummaryModelWindow(summaryWindow)),
+		Window:                study.NewModelWindow(modelResolver, contextResolver, domainllm.TaskLearningSummary),
+	})
+	learningSummaryService.SetTracer(tracerOf("learning-summary", oplog.ExpectErrors(desktop.ExpectedLearningSummaryError)))
+
 	resetter := sqlite.NewResetter(db)
 	resetService := applicationreset.NewService(resetter, vectorStore, applicationreset.WithLogger(lifecycle.module("application")))
 
@@ -315,6 +330,7 @@ func main() {
 		desktop.WithMindMapService(mindMapService),
 		desktop.WithMindMapOfferService(mindMapOfferService),
 		desktop.WithProgressService(progressService),
+		desktop.WithLearningSummaryService(learningSummaryService),
 	)
 
 	err = wails.Run(&options.App{

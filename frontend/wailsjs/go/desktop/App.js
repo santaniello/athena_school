@@ -22,6 +22,10 @@ export function CancelChallengeGeneration() {
   return window['go']['desktop']['App']['CancelChallengeGeneration']();
 }
 
+export function CancelLearningSummaryGeneration() {
+  return window['go']['desktop']['App']['CancelLearningSummaryGeneration']();
+}
+
 export function CancelMindMapGeneration() {
   return window['go']['desktop']['App']['CancelMindMapGeneration']();
 }
@@ -114,6 +118,10 @@ export function GenerateChallenge(arg1, arg2, arg3) {
   return window['go']['desktop']['App']['GenerateChallenge'](arg1, arg2, arg3);
 }
 
+export function GenerateLearningSummary(arg1) {
+  return window['go']['desktop']['App']['GenerateLearningSummary'](arg1);
+}
+
 export function GenerateMindMap(arg1) {
   return window['go']['desktop']['App']['GenerateMindMap'](arg1);
 }
@@ -148,6 +156,10 @@ export function GetEvaluation(arg1) {
 
 export function GetKnowledgeIndexStatus() {
   return window['go']['desktop']['App']['GetKnowledgeIndexStatus']();
+}
+
+export function GetLearningSummary(arg1) {
+  return window['go']['desktop']['App']['GetLearningSummary'](arg1);
 }
 
 export function GetMindMap(arg1) {

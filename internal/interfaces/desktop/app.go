@@ -63,6 +63,11 @@ type App struct {
 	mindMapGeneration generationSlot
 	// challengeGeneration lets one challenge generation run at a time, and be cancelled.
 	challengeGeneration generationSlot
+	// Learning summary of the study chat (spec 4.8).
+	learningSummaries learningSummaryUseCases
+	// learningSummaryGeneration lets one learning summary generation run at a
+	// time, and be cancelled.
+	learningSummaryGeneration generationSlot
 	// emit defaults to wailsruntime.EventsEmit, which calls the standard log.Fatal (i.e.
 	// os.Exit) when a.ctx was never produced by the real Wails runtime —
 	// exactly the case in tests, which use context.Background(). Tests

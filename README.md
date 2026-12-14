@@ -243,6 +243,8 @@ The **Progress** screen (sidebar) shows how you are doing in each subject you st
 
 In a study session, the **Session progress** button opens what the tutor observed so far: the concepts you demonstrated, the ones it only explained, your difficulties and what to review, each with the proofs (a short note, how well you did and whether you needed help) behind it. It is the tutor's estimate, shown in your assistant language, built from what the tutor already stored, with no extra model call. See [04-evidence-and-session-summary.md](specs/phases/phase-04-tutor/04-evidence-and-session-summary.md).
 
+The **Learning summary** button opens a summary of what you learned in the session so far, written by the model when you ask: the concepts learned with a short explanation, the key points and definitions, and your difficulties and gaps. It is built from the conversation and the tutor's observations; your notes attached to the session only help make the definitions accurate, so a concept that appears only in the notes is never listed. The latest summary is stored per session, and the dialog says when the session moved on since it was written so you can regenerate it. See [08-learning-summary-dialog.md](specs/phases/phase-04-tutor/08-learning-summary-dialog.md).
+
 Because a chunk is tagged with the embedding model that produced it, **changing the configured embedding model leaves every existing chunk out of the index** — a stale-model vector isn't comparable to freshly embedded queries — until its document is imported again.
 
 ---

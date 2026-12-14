@@ -157,6 +157,10 @@ The Learn Intelligent Engine of that proposal does not exist and is not specifie
 | [02-pedagogical-state.md](phase-04-tutor/02-pedagogical-state.md) | Per-session concept state reported by the model in a hidden marker, validated in code, no extra LLM call |
 | [03-state-driven-adaptation.md](phase-04-tutor/03-state-driven-adaptation.md) | The state returns to the tutor each turn, bounded, and survives compaction |
 | [04-evidence-and-session-summary.md](phase-04-tutor/04-evidence-and-session-summary.md) | Evidence with message references and an on-demand Session progress view |
+| [05-session-materials-panel.md](phase-04-tutor/05-session-materials-panel.md) | Right-hand panel listing everything that belongs to the session |
+| [06-learning-summary-domain-and-persistence.md](phase-04-tutor/06-learning-summary-domain-and-persistence.md) | Learning summary: stored one per session, stale fingerprint, format validation, budget split |
+| [07-learning-summary-generation.md](phase-04-tutor/07-learning-summary-generation.md) | One LLM call from the conversation, tutor observations and notes; overflow folded in memory |
+| [08-learning-summary-dialog.md](phase-04-tutor/08-learning-summary-dialog.md) | Learning summary button and dialog: generate, stale, regenerate, cancel |
 
 ---
 
