@@ -11,35 +11,56 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/santaniello/athena/internal/application/oplog"
 	domainconfig "github.com/santaniello/athena/internal/domain/config"
 	"github.com/santaniello/athena/internal/domain/knowledge"
+	domainllm "github.com/santaniello/athena/internal/domain/llm"
 	domainprofile "github.com/santaniello/athena/internal/domain/profile"
 	domainreset "github.com/santaniello/athena/internal/domain/reset"
 )
 
+// ErrRegistrationNotErased wraps the error of a factory reset that erased the
+// study content and the usage history but then failed to erase the profile or
+// the OpenRouter key. The content is gone for good, so the caller must refresh
+// whatever still shows it; running the factory reset again finishes the job.
+var ErrRegistrationNotErased = errors.New("reset: the study data was erased but the registration was not")
+
+// suspendTimeout bounds the wait for the running LLM calls to return once
+// cancelled; past it the factory reset gives up before deleting anything.
+const suspendTimeout = 30 * time.Second
+
+// LiveLLM is the running LLM client: the factory reset stops its calls while
+// it deletes the usage history, then makes it forget the key.
+type LiveLLM interface {
+	domainllm.CallSuspender
+	domainllm.APIKeyUpdater
+}
+
 // Service implements ResetLocalData and FactoryReset against a
-// domainreset.Resetter, a knowledge.VectorStore, a domainprofile.Store and a
-// domainconfig.Store.
+// domainreset.Resetter, a knowledge.VectorStore, a domainprofile.Store, a
+// domainconfig.Store and the live LLM client.
 type Service struct {
 	resetter    domainreset.Resetter
 	vectorStore knowledge.VectorStore
 	profiles    domainprofile.Store
 	config      domainconfig.Store
+	llm         LiveLLM
 	logger      *slog.Logger
 }
 
-// NewService creates a Service backed by the given ports. profiles and
-// config are only used by FactoryReset.
+// NewService creates a Service backed by the given ports. profiles, config
+// and llm are only used by FactoryReset.
 func NewService(
 	resetter domainreset.Resetter,
 	vectorStore knowledge.VectorStore,
 	profiles domainprofile.Store,
 	config domainconfig.Store,
+	llm LiveLLM,
 	options ...Option,
 ) *Service {
-	service := &Service{resetter: resetter, vectorStore: vectorStore, profiles: profiles, config: config}
+	service := &Service{resetter: resetter, vectorStore: vectorStore, profiles: profiles, config: config, llm: llm}
 	for _, option := range options {
 		option(service)
 	}
@@ -73,17 +94,32 @@ func (s *Service) ResetLocalData(ctx context.Context) error {
 
 // FactoryReset does what ResetLocalData does, also deletes the LLM usage
 // history, then the onboarding profile and finally the OpenRouter key (only
-// the key: the other config settings are preferences and stay). The order
-// leaves a working install if a late step fails — see
+// the key: the other config settings are preferences and stay), on disk and
+// in the live LLM client. It first suspends the LLM calls and waits for the
+// running ones to return, so none records usage after the delete; they stay
+// suspended until the key is gone. A failure after the content is erased is
+// wrapped in ErrRegistrationNotErased — see
 // specs/phases/phase-01-desktop-mvp/16-factory-reset.md.
 func (s *Service) FactoryReset(ctx context.Context) error {
+	suspendCtx, cancel := context.WithTimeout(ctx, suspendTimeout)
+	resume, err := s.llm.SuspendCalls(suspendCtx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("reset: stopping the running AI calls: %w", err)
+	}
+	defer resume()
+
 	if err := s.clearContent(ctx, domainreset.ScopeFactory, "factory_reset"); err != nil {
 		return err
 	}
 	if err := s.profiles.Delete(); err != nil {
-		return fmt.Errorf("reset: deleting the profile: %w", err)
+		return fmt.Errorf("%w: deleting the profile: %w", ErrRegistrationNotErased, err)
 	}
-	return s.clearOpenRouterKey()
+	if err := s.clearOpenRouterKey(); err != nil {
+		return fmt.Errorf("%w: %w", ErrRegistrationNotErased, err)
+	}
+	s.llm.SetAPIKey("")
+	return nil
 }
 
 func (s *Service) clearContent(ctx context.Context, scope domainreset.Scope, operation string) error {

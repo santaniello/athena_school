@@ -34,15 +34,29 @@ profile, lands on the key gate and then onboarding.
 - `profile.Store` gains `Delete() error`, idempotent (a missing file is not
   an error).
 - `application/reset.Service` keeps `ResetLocalData` and gains
-  `FactoryReset`. Order: SQLite first, then the vector index (a failure is
-  only logged, as today), then the profile, then the key. If a later step
+  `FactoryReset`. Order: suspend the LLM calls, then SQLite, then the vector
+  index (a failure is only logged, as today), then the profile, then the key
+  (on disk and in the live client), then resume the calls. If a later step
   fails, what is left is still a working install (for example the profile is
   gone but the key is still there), never a half-erased database. The key is
   cleared by loading the config, emptying `OpenRouterKey` and saving it back,
   so the other settings survive.
-- The Wails binding `FactoryReset` calls the use case, empties the live LLM
-  client's key (`SetAPIKey("")`) and reloads the app, like `ResetLocalData`.
-- No new port was needed for the key: `config.Store` already loads and saves.
+- Suspending the calls goes through the `llm.CallSuspender` port, which the
+  OpenRouter client implements: new calls fail with `ErrCallsSuspended`, the
+  running ones are cancelled, and the reset waits (up to 30 s) until they
+  have returned, usage recording included. Without it, a stream or a
+  generation still running would record its usage after the
+  `DELETE FROM usage`, and with the old key. If the calls do not return in
+  time, the reset gives up before erasing anything. The calls stay suspended
+  until the live key is empty, so none starts with the old key in between.
+- A failure after the content is erased (profile or key) is wrapped in
+  `reset.ErrRegistrationNotErased`.
+- The Wails binding `FactoryReset` calls the use case and reloads the app,
+  like `ResetLocalData`. It also reloads on `ErrRegistrationNotErased`,
+  logging the error, so the UI never keeps showing study data that is
+  already gone; only a failure before anything was erased returns without
+  reloading.
+- No new port was needed for the key on disk: `config.Store` already loads and saves.
 
 ## UI
 
@@ -56,11 +70,12 @@ required.
 
 ## Known risks
 
-- A factory reset during an in-flight study stream errors that stream
-  (accepted, same as spec 13).
+- A factory reset during an in-flight study stream or generation cancels it,
+  and that operation reports an error (accepted, same as spec 13).
 - The profile and key files are removed after the database commit, so a
   failure between the steps leaves content erased but registration intact.
-  The error is shown inline and the user can run the reset again.
+  The app reloads anyway (the error goes to the log) and the user can run
+  the factory reset again to finish it.
 
 ## Acceptance Criteria
 
@@ -70,4 +85,9 @@ required.
 - Factory reset deletes everything of spec 13 plus `usage`, `profile.json`
   and the OpenRouter key, and keeps the other `config.yaml` settings
 - After a factory reset the app reloads on the key gate / onboarding
-- A failed reset shows an inline error and does not reload the app
+- A reset that fails before erasing anything shows an inline error and does
+  not reload the app
+- A factory reset that erased the content but failed on the profile or key
+  still reloads the app
+- No LLM call running during a factory reset records usage after the usage
+  history is deleted

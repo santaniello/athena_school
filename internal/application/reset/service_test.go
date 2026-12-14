@@ -9,9 +9,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/santaniello/athena/internal/application/reset"
+	resetappmocks "github.com/santaniello/athena/internal/application/reset/mocks"
 	domainconfig "github.com/santaniello/athena/internal/domain/config"
 	configmocks "github.com/santaniello/athena/internal/domain/config/mocks"
 	"github.com/santaniello/athena/internal/domain/knowledge"
@@ -27,7 +29,7 @@ func TestResetLocalData_clearsStorageThenEmptiesTheVectorIndex(t *testing.T) {
 	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeContent).Return(nil).Once()
 	vectorStore := knowledgemocks.NewMockVectorStore(t)
 	vectorStore.EXPECT().ReplaceAll(context.Background(), []knowledge.Chunk(nil)).Return(nil).Once()
-	service := reset.NewService(resetter, vectorStore, nil, nil)
+	service := reset.NewService(resetter, vectorStore, nil, nil, nil)
 
 	// When resetting local data
 	err := service.ResetLocalData(context.Background())
@@ -41,7 +43,7 @@ func TestResetLocalData_propagatesResetterError_withoutTouchingTheVectorIndex(t 
 	resetter := resetmocks.NewMockResetter(t)
 	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeContent).Return(assert.AnError).Once()
 	vectorStore := knowledgemocks.NewMockVectorStore(t)
-	service := reset.NewService(resetter, vectorStore, nil, nil)
+	service := reset.NewService(resetter, vectorStore, nil, nil, nil)
 
 	// When resetting local data
 	err := service.ResetLocalData(context.Background())
@@ -58,7 +60,7 @@ func TestResetLocalData_succeedsEvenWhenTheVectorIndexFailsToClear(t *testing.T)
 	vectorStore := knowledgemocks.NewMockVectorStore(t)
 	vectorStore.EXPECT().ReplaceAll(context.Background(), []knowledge.Chunk(nil)).Return(assert.AnError).Once()
 	var logged bytes.Buffer
-	service := reset.NewService(resetter, vectorStore, nil, nil, reset.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+	service := reset.NewService(resetter, vectorStore, nil, nil, nil, reset.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
 
 	// When resetting local data
 	err := service.ResetLocalData(context.Background())
@@ -87,6 +89,19 @@ func emptyVectorStore(t *testing.T) *knowledgemocks.MockVectorStore {
 	return vectorStore
 }
 
+// suspendingLLM is a live LLM client whose calls suspend; events records, in
+// order, the suspension, the live key being emptied and the resumption.
+func suspendingLLM(t *testing.T, events *[]string) *resetappmocks.MockLiveLLM {
+	t.Helper()
+	llm := resetappmocks.NewMockLiveLLM(t)
+	llm.EXPECT().SuspendCalls(mock.Anything).RunAndReturn(func(context.Context) (func(), error) {
+		*events = append(*events, "suspend")
+		return func() { *events = append(*events, "resume") }, nil
+	}).Once()
+	llm.EXPECT().SetAPIKey("").Run(func(string) { *events = append(*events, "live key") }).Maybe()
+	return llm
+}
+
 func TestFactoryReset_clearsStorageThenTheProfileThenOnlyTheKey(t *testing.T) {
 	// Given a config with a key and preferences, and a profile
 	profiles := profilemocks.NewMockStore(t)
@@ -97,6 +112,11 @@ func TestFactoryReset_clearsStorageThenTheProfileThenOnlyTheKey(t *testing.T) {
 		PassScore:     70,
 	}, nil).Once()
 	var order []string
+	resetter := resetmocks.NewMockResetter(t)
+	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeFactory).RunAndReturn(func(context.Context, domainreset.Scope) error {
+		order = append(order, "storage")
+		return nil
+	}).Once()
 	profiles.EXPECT().Delete().RunAndReturn(func() error {
 		order = append(order, "profile")
 		return nil
@@ -108,42 +128,66 @@ func TestFactoryReset_clearsStorageThenTheProfileThenOnlyTheKey(t *testing.T) {
 		order = append(order, "key")
 		return nil
 	}).Once()
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore)
+	service := reset.NewService(resetter, emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &order))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
 
-	// Then it succeeds, the profile is deleted before the key, and every
-	// other config setting was written back untouched
+	// Then it succeeds with the LLM calls suspended throughout, the profile
+	// is deleted before the key, the live client forgets the key before its
+	// calls resume, and every other config setting was written back untouched
 	require.NoError(t, err)
-	assert.Equal(t, []string{"profile", "key"}, order)
+	assert.Equal(t, []string{"suspend", "storage", "profile", "key", "live key", "resume"}, order)
 }
 
 func TestFactoryReset_stopsBeforeTheProfileWhenTheStorageResetFails(t *testing.T) {
 	// Given a resetter that fails, so profile and config must not be touched
 	resetter := resetmocks.NewMockResetter(t)
 	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeFactory).Return(assert.AnError).Once()
+	var events []string
 	service := reset.NewService(resetter, knowledgemocks.NewMockVectorStore(t),
-		profilemocks.NewMockStore(t), configmocks.NewMockStore(t))
+		profilemocks.NewMockStore(t), configmocks.NewMockStore(t), suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
 
-	// Then the error is surfaced
+	// Then the error is surfaced, nothing was erased, and the calls resume
+	// with the live key untouched
 	assert.ErrorIs(t, err, assert.AnError)
+	assert.NotErrorIs(t, err, reset.ErrRegistrationNotErased)
+	assert.Equal(t, []string{"suspend", "resume"}, events)
+}
+
+func TestFactoryReset_erasesNothingWhenTheRunningCallsDoNotStop(t *testing.T) {
+	// Given running LLM calls that do not return in time
+	llm := resetappmocks.NewMockLiveLLM(t)
+	llm.EXPECT().SuspendCalls(mock.Anything).Return(nil, context.DeadlineExceeded).Once()
+	service := reset.NewService(resetmocks.NewMockResetter(t), knowledgemocks.NewMockVectorStore(t),
+		profilemocks.NewMockStore(t), configmocks.NewMockStore(t), llm)
+
+	// When running the factory reset
+	err := service.FactoryReset(context.Background())
+
+	// Then the error is surfaced and the storage, profile and key are untouched
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotErrorIs(t, err, reset.ErrRegistrationNotErased)
 }
 
 func TestFactoryReset_stopsBeforeTheKeyWhenDeletingTheProfileFails(t *testing.T) {
 	// Given a profile store that fails to delete
 	profiles := profilemocks.NewMockStore(t)
 	profiles.EXPECT().Delete().Return(assert.AnError).Once()
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configmocks.NewMockStore(t))
+	var events []string
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configmocks.NewMockStore(t), suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
 
-	// Then the error is surfaced and the key is left alone
+	// Then the error says the content is gone but the registration is not,
+	// and the key is left alone, on disk and in the live client
 	assert.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, err, reset.ErrRegistrationNotErased)
+	assert.Equal(t, []string{"suspend", "resume"}, events)
 }
 
 func TestFactoryReset_succeedsWhenThereIsNoConfigFileToClear(t *testing.T) {
@@ -152,7 +196,8 @@ func TestFactoryReset_succeedsWhenThereIsNoConfigFileToClear(t *testing.T) {
 	profiles.EXPECT().Delete().Return(nil).Once()
 	configStore := configmocks.NewMockStore(t)
 	configStore.EXPECT().Load().Return(domainconfig.Config{}, fmt.Errorf("configfile: reading config file: %w", os.ErrNotExist)).Once()
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore)
+	var events []string
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
@@ -167,13 +212,17 @@ func TestFactoryReset_reportsAConfigThatCannotBeRead(t *testing.T) {
 	profiles.EXPECT().Delete().Return(nil).Once()
 	configStore := configmocks.NewMockStore(t)
 	configStore.EXPECT().Load().Return(domainconfig.Config{}, assert.AnError).Once()
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore)
+	var events []string
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
 
-	// Then the error is surfaced, since the key may still be on disk
+	// Then the error is surfaced, since the key may still be on disk, and
+	// the live client keeps the key too
 	assert.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, err, reset.ErrRegistrationNotErased)
+	assert.Equal(t, []string{"suspend", "resume"}, events)
 }
 
 func TestFactoryReset_reportsAKeyThatCannotBeSavedBack(t *testing.T) {
@@ -183,13 +232,16 @@ func TestFactoryReset_reportsAKeyThatCannotBeSavedBack(t *testing.T) {
 	configStore := configmocks.NewMockStore(t)
 	configStore.EXPECT().Load().Return(domainconfig.Config{OpenRouterKey: "k"}, nil).Once()
 	configStore.EXPECT().Save(domainconfig.Config{}).Return(assert.AnError).Once()
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore)
+	var events []string
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
 
-	// Then the error is surfaced
+	// Then the error is surfaced and the live client keeps the key
 	assert.ErrorIs(t, err, assert.AnError)
+	assert.ErrorIs(t, err, reset.ErrRegistrationNotErased)
+	assert.Equal(t, []string{"suspend", "resume"}, events)
 }
 
 func TestFactoryReset_succeedsEvenWhenTheVectorIndexFailsToClear(t *testing.T) {
@@ -202,7 +254,8 @@ func TestFactoryReset_succeedsEvenWhenTheVectorIndexFailsToClear(t *testing.T) {
 	configStore.EXPECT().Load().Return(domainconfig.Config{OpenRouterKey: "k"}, nil).Once()
 	configStore.EXPECT().Save(domainconfig.Config{}).Return(nil).Once()
 	var logged bytes.Buffer
-	service := reset.NewService(newFactoryResetter(t), vectorStore, profiles, configStore,
+	var events []string
+	service := reset.NewService(newFactoryResetter(t), vectorStore, profiles, configStore, suspendingLLM(t, &events),
 		reset.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
 
 	// When running the factory reset

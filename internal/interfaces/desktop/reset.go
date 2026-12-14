@@ -1,5 +1,11 @@
 package desktop
 
+import (
+	"errors"
+
+	applicationreset "github.com/santaniello/athena/internal/application/reset"
+)
+
 // ResetLocalData permanently deletes every study session, user-created
 // folder, knowledge item and Architecture Lab challenge (with its attempts),
 // then reloads the app so every piece of UI
@@ -18,14 +24,19 @@ func (a *App) ResetLocalData() error {
 // FactoryReset does what ResetLocalData does and also erases the onboarding
 // profile, the usage history and the OpenRouter key, so the app comes back
 // on the key gate and onboarding — see
-// specs/phases/phase-01-desktop-mvp/16-factory-reset.md. The live LLM client
-// forgets its key too, then the app reloads; a failure returns without
-// reloading.
+// specs/phases/phase-01-desktop-mvp/16-factory-reset.md. A failure before
+// anything is erased returns without reloading. Once the study data is gone
+// the app always reloads, so the UI never shows deleted data: a failure to
+// erase the registration after that is logged, and running the factory
+// reset again finishes it.
 func (a *App) FactoryReset() error {
-	if err := a.reset.FactoryReset(a.ctx); err != nil {
+	err := a.reset.FactoryReset(a.ctx)
+	if err != nil && !errors.Is(err, applicationreset.ErrRegistrationNotErased) {
 		return err
 	}
-	a.apiKeyUpdater.SetAPIKey("")
+	if err != nil {
+		a.events().Error("factory reset left the registration in place", "error", err)
+	}
 	a.reloadApp(a.ctx)
 	return nil
 }
