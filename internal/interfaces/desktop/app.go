@@ -35,6 +35,7 @@ type App struct {
 	index          *applicationknowledge.IndexLoader
 	apiKeyUpdater  domainllm.APIKeyUpdater
 	reset          *applicationreset.Service
+	backups        backupUseCases
 	modelSettings  *settings.Service
 	exercise       *applicationexercise.AttemptService
 	generator      challengeGenerator
