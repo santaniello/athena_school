@@ -376,6 +376,24 @@ export namespace desktop {
 		    return a;
 		}
 	}
+	export class BackupItem {
+	    name: string;
+	    createdAt: string;
+	    sizeBytes: number;
+	    appVersion: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BackupItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.createdAt = source["createdAt"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.appVersion = source["appVersion"];
+	    }
+	}
 	export class CanonicalHistoryItemDTO {
 	    attemptId: string;
 	    difficulty: string;

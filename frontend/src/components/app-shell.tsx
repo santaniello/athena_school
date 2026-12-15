@@ -18,6 +18,7 @@ import HomeScreen from '@/screens/HomeScreen'
 import StudyChatScreen from '@/screens/StudyChatScreen'
 import ProfileScreen from '@/screens/ProfileScreen'
 import SettingsScreen from '@/screens/SettingsScreen'
+import BackupScreen from '@/screens/BackupScreen'
 import DocumentationScreen from '@/screens/DocumentationScreen'
 import ArchitectureLabScreen from '@/screens/ArchitectureLabScreen'
 import LabExamScreen from '@/screens/LabExamScreen'
@@ -689,6 +690,8 @@ function AppShell() {
           <ProgressScreen onStartQuiz={startProgressQuiz} onStartExam={startProgressExam} />
         ) : section === 'documentation' ? (
           <DocumentationScreen />
+        ) : section === 'backup' ? (
+          <BackupScreen />
         ) : section === 'profile' && profile ? (
           <ProfileScreen profile={profile} onProfileUpdated={setProfile} />
         ) : section === 'settings' ? (
