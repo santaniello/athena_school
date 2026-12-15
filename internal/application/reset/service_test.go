@@ -29,7 +29,7 @@ func TestResetLocalData_clearsStorageThenEmptiesTheVectorIndex(t *testing.T) {
 	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeContent).Return(nil).Once()
 	vectorStore := knowledgemocks.NewMockVectorStore(t)
 	vectorStore.EXPECT().ReplaceAll(context.Background(), []knowledge.Chunk(nil)).Return(nil).Once()
-	service := reset.NewService(resetter, vectorStore, nil, nil, nil)
+	service := reset.NewService(resetter, vectorStore, freeIndex(t, nil), nil, nil, nil)
 
 	// When resetting local data
 	err := service.ResetLocalData(context.Background())
@@ -43,7 +43,7 @@ func TestResetLocalData_propagatesResetterError_withoutTouchingTheVectorIndex(t 
 	resetter := resetmocks.NewMockResetter(t)
 	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeContent).Return(assert.AnError).Once()
 	vectorStore := knowledgemocks.NewMockVectorStore(t)
-	service := reset.NewService(resetter, vectorStore, nil, nil, nil)
+	service := reset.NewService(resetter, vectorStore, freeIndex(t, nil), nil, nil, nil)
 
 	// When resetting local data
 	err := service.ResetLocalData(context.Background())
@@ -60,7 +60,7 @@ func TestResetLocalData_succeedsEvenWhenTheVectorIndexFailsToClear(t *testing.T)
 	vectorStore := knowledgemocks.NewMockVectorStore(t)
 	vectorStore.EXPECT().ReplaceAll(context.Background(), []knowledge.Chunk(nil)).Return(assert.AnError).Once()
 	var logged bytes.Buffer
-	service := reset.NewService(resetter, vectorStore, nil, nil, nil, reset.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+	service := reset.NewService(resetter, vectorStore, freeIndex(t, nil), nil, nil, nil, reset.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
 
 	// When resetting local data
 	err := service.ResetLocalData(context.Background())
@@ -73,6 +73,33 @@ func TestResetLocalData_succeedsEvenWhenTheVectorIndexFailsToClear(t *testing.T)
 	// SQLite is already durably empty and stale UI would be worse than a
 	// briefly stale in-memory index
 	require.NoError(t, err)
+}
+
+// hasDeadline matches the bounded context every wait of a reset runs under.
+func hasDeadline() any {
+	return mock.MatchedBy(func(ctx context.Context) bool {
+		_, ok := ctx.Deadline()
+		return ok
+	})
+}
+
+// freeIndex is an index guard whose reservation is free; events, when not
+// nil, records when it is taken and released.
+func freeIndex(t *testing.T, events *[]string) *resetappmocks.MockIndexGuard {
+	t.Helper()
+	index := resetappmocks.NewMockIndexGuard(t)
+	index.EXPECT().AwaitMutation(hasDeadline()).RunAndReturn(func(context.Context) error {
+		if events != nil {
+			*events = append(*events, "reserve index")
+		}
+		return nil
+	}).Once()
+	index.EXPECT().EndMutation().Run(func() {
+		if events != nil {
+			*events = append(*events, "release index")
+		}
+	}).Once()
+	return index
 }
 
 func newFactoryResetter(t *testing.T) *resetmocks.MockResetter {
@@ -94,7 +121,7 @@ func emptyVectorStore(t *testing.T) *knowledgemocks.MockVectorStore {
 func suspendingLLM(t *testing.T, events *[]string) *resetappmocks.MockLiveLLM {
 	t.Helper()
 	llm := resetappmocks.NewMockLiveLLM(t)
-	llm.EXPECT().SuspendCalls(mock.Anything).RunAndReturn(func(context.Context) (func(), error) {
+	llm.EXPECT().SuspendCalls(hasDeadline()).RunAndReturn(func(context.Context) (func(), error) {
 		*events = append(*events, "suspend")
 		return func() { *events = append(*events, "resume") }, nil
 	}).Once()
@@ -128,16 +155,17 @@ func TestFactoryReset_clearsStorageThenTheProfileThenOnlyTheKey(t *testing.T) {
 		order = append(order, "key")
 		return nil
 	}).Once()
-	service := reset.NewService(resetter, emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &order))
+	service := reset.NewService(resetter, emptyVectorStore(t), freeIndex(t, &order), profiles, configStore, suspendingLLM(t, &order))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
 
-	// Then it succeeds with the LLM calls suspended throughout, the profile
+	// Then it succeeds with the LLM calls suspended throughout, the storage
+	// is cleared while the index is reserved against imports, the profile
 	// is deleted before the key, the live client forgets the key before its
 	// calls resume, and every other config setting was written back untouched
 	require.NoError(t, err)
-	assert.Equal(t, []string{"suspend", "storage", "profile", "key", "live key", "resume"}, order)
+	assert.Equal(t, []string{"suspend", "reserve index", "storage", "release index", "profile", "key", "live key", "resume"}, order)
 }
 
 func TestFactoryReset_stopsBeforeTheProfileWhenTheStorageResetFails(t *testing.T) {
@@ -145,7 +173,7 @@ func TestFactoryReset_stopsBeforeTheProfileWhenTheStorageResetFails(t *testing.T
 	resetter := resetmocks.NewMockResetter(t)
 	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeFactory).Return(assert.AnError).Once()
 	var events []string
-	service := reset.NewService(resetter, knowledgemocks.NewMockVectorStore(t),
+	service := reset.NewService(resetter, knowledgemocks.NewMockVectorStore(t), freeIndex(t, nil),
 		profilemocks.NewMockStore(t), configmocks.NewMockStore(t), suspendingLLM(t, &events))
 
 	// When running the factory reset
@@ -161,8 +189,8 @@ func TestFactoryReset_stopsBeforeTheProfileWhenTheStorageResetFails(t *testing.T
 func TestFactoryReset_erasesNothingWhenTheRunningCallsDoNotStop(t *testing.T) {
 	// Given running LLM calls that do not return in time
 	llm := resetappmocks.NewMockLiveLLM(t)
-	llm.EXPECT().SuspendCalls(mock.Anything).Return(nil, context.DeadlineExceeded).Once()
-	service := reset.NewService(resetmocks.NewMockResetter(t), knowledgemocks.NewMockVectorStore(t),
+	llm.EXPECT().SuspendCalls(hasDeadline()).Return(nil, context.DeadlineExceeded).Once()
+	service := reset.NewService(resetmocks.NewMockResetter(t), knowledgemocks.NewMockVectorStore(t), resetappmocks.NewMockIndexGuard(t),
 		profilemocks.NewMockStore(t), configmocks.NewMockStore(t), llm)
 
 	// When running the factory reset
@@ -178,7 +206,7 @@ func TestFactoryReset_stopsBeforeTheKeyWhenDeletingTheProfileFails(t *testing.T)
 	profiles := profilemocks.NewMockStore(t)
 	profiles.EXPECT().Delete().Return(assert.AnError).Once()
 	var events []string
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configmocks.NewMockStore(t), suspendingLLM(t, &events))
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), freeIndex(t, nil), profiles, configmocks.NewMockStore(t), suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
@@ -197,7 +225,7 @@ func TestFactoryReset_succeedsWhenThereIsNoConfigFileToClear(t *testing.T) {
 	configStore := configmocks.NewMockStore(t)
 	configStore.EXPECT().Load().Return(domainconfig.Config{}, fmt.Errorf("configfile: reading config file: %w", os.ErrNotExist)).Once()
 	var events []string
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &events))
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), freeIndex(t, nil), profiles, configStore, suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
@@ -213,7 +241,7 @@ func TestFactoryReset_reportsAConfigThatCannotBeRead(t *testing.T) {
 	configStore := configmocks.NewMockStore(t)
 	configStore.EXPECT().Load().Return(domainconfig.Config{}, assert.AnError).Once()
 	var events []string
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &events))
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), freeIndex(t, nil), profiles, configStore, suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
@@ -233,7 +261,7 @@ func TestFactoryReset_reportsAKeyThatCannotBeSavedBack(t *testing.T) {
 	configStore.EXPECT().Load().Return(domainconfig.Config{OpenRouterKey: "k"}, nil).Once()
 	configStore.EXPECT().Save(domainconfig.Config{}).Return(assert.AnError).Once()
 	var events []string
-	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), profiles, configStore, suspendingLLM(t, &events))
+	service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), freeIndex(t, nil), profiles, configStore, suspendingLLM(t, &events))
 
 	// When running the factory reset
 	err := service.FactoryReset(context.Background())
@@ -255,7 +283,7 @@ func TestFactoryReset_succeedsEvenWhenTheVectorIndexFailsToClear(t *testing.T) {
 	configStore.EXPECT().Save(domainconfig.Config{}).Return(nil).Once()
 	var logged bytes.Buffer
 	var events []string
-	service := reset.NewService(newFactoryResetter(t), vectorStore, profiles, configStore, suspendingLLM(t, &events),
+	service := reset.NewService(newFactoryResetter(t), vectorStore, freeIndex(t, nil), profiles, configStore, suspendingLLM(t, &events),
 		reset.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
 
 	// When running the factory reset
@@ -264,4 +292,17 @@ func TestFactoryReset_succeedsEvenWhenTheVectorIndexFailsToClear(t *testing.T) {
 	// Then it succeeds and the failed clearing is a WARN for this operation
 	require.NoError(t, err)
 	assert.Contains(t, logged.String(), "operation=factory_reset")
+}
+
+func TestResetLocalData_deletesNothingWhileAnImportKeepsTheIndexReserved(t *testing.T) {
+	// Given an import that keeps the index reserved past the wait
+	index := resetappmocks.NewMockIndexGuard(t)
+	index.EXPECT().AwaitMutation(hasDeadline()).Return(context.DeadlineExceeded).Once()
+	service := reset.NewService(resetmocks.NewMockResetter(t), knowledgemocks.NewMockVectorStore(t), index, nil, nil, nil)
+
+	// When resetting local data
+	err := service.ResetLocalData(context.Background())
+
+	// Then the error is surfaced and neither the storage nor the index is touched
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }

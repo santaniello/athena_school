@@ -54,24 +54,26 @@ func TestClient_SuspendCalls_cancelsTheRunningCallAndWaitsForIt(t *testing.T) {
 	// When suspending the calls
 	resume, err := client.SuspendCalls(context.Background())
 
-	// Then the running call has already returned, cancelled, without
-	// recording usage (the recorder mock has no expectation)
+	// Then no call is still registered once it returns, and the running call
+	// ends cancelled without recording usage (the recorder mock has no
+	// expectation)
 	require.NoError(t, err)
 	defer resume()
+	assert.Equal(t, 0, client.runningCalls())
 	select {
 	case callErr := <-returned:
 		assert.ErrorIs(t, callErr, context.Canceled)
-	default:
-		t.Fatal("SuspendCalls returned before the running call did")
+	case <-time.After(5 * time.Second):
+		t.Fatal("the cancelled call never returned")
 	}
 }
 
 func TestClient_SuspendCalls_rejectsNewCallsUntilResumed(t *testing.T) {
 	// Given a client whose calls are suspended
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 			"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": "ok"}}},
-		})
+		}))
 	}))
 	defer server.Close()
 	recorder := mocks.NewMockUsageRecorder(t)
@@ -117,9 +119,9 @@ func TestClient_SuspendCalls_givesUpAndResumesWhenTheRunningCallsDoNotReturnInTi
 	recordStarted := make(chan struct{})
 	releaseRecord := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 			"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": "ok"}}},
-		})
+		}))
 	}))
 	defer server.Close()
 	recorder := mocks.NewMockUsageRecorder(t)
@@ -130,10 +132,10 @@ func TestClient_SuspendCalls_givesUpAndResumesWhenTheRunningCallsDoNotReturnInTi
 			return nil
 		}).Once()
 	client := NewClient(server.URL, "sk-or-valid", recorder)
-	returned := make(chan struct{})
+	returned := make(chan error, 1)
 	go func() {
-		_, _ = client.Chat(context.Background(), studyChat)
-		close(returned)
+		_, chatErr := client.Chat(context.Background(), studyChat)
+		returned <- chatErr
 	}()
 	<-recordStarted
 
@@ -145,8 +147,15 @@ func TestClient_SuspendCalls_givesUpAndResumesWhenTheRunningCallsDoNotReturnInTi
 	// Then it reports the deadline and calls are no longer suspended
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	close(releaseRecord)
-	<-returned
+	assert.NoError(t, <-returned)
 	resume, err := client.SuspendCalls(context.Background())
 	require.NoError(t, err)
 	resume()
+}
+
+// runningCalls reports how many calls are registered right now.
+func (c *Client) runningCalls() int {
+	c.calls.mu.Lock()
+	defer c.calls.mu.Unlock()
+	return len(c.calls.running)
 }

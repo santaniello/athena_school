@@ -49,8 +49,20 @@ profile, lands on the key gate and then onboarding.
   `DELETE FROM usage`, and with the old key. If the calls do not return in
   time, the reset gives up before erasing anything. The calls stay suspended
   until the live key is empty, so none starts with the old key in between.
+- Both resets clear SQLite and the vector index holding the knowledge
+  index's mutation reservation (`IndexLoader.AwaitMutation`, waiting up to
+  30 s), the same one an import holds from its commit to its `store.Add`.
+  Otherwise an import could publish its chunks right after the
+  `ReplaceAll(nil)` and leave the index non-empty. If an import keeps it
+  past the wait, the reset gives up before erasing anything. In a factory
+  reset the import's LLM calls are already cancelled, so it lets go quickly.
 - A failure after the content is erased (profile or key) is wrapped in
-  `reset.ErrRegistrationNotErased`.
+  `reset.ErrRegistrationNotErased`. The LLM calls then resume with the old
+  key on purpose: it is still on disk, and the live client must match what
+  Settings and the key gate read from there.
+- `config.Store.Save` writes to a temporary file and renames it over
+  `config.yaml`, so a failed write cannot truncate the file and lose the
+  settings the factory reset promises to keep.
 - The Wails binding `FactoryReset` calls the use case and reloads the app,
   like `ResetLocalData`. It also reloads on `ErrRegistrationNotErased`,
   logging the error, so the UI never keeps showing study data that is
@@ -66,7 +78,8 @@ words. Nothing is preselected and the confirm button stays disabled until the
 user chooses; its label names the choice ("Yes, reset local data" / "Yes,
 factory reset"). Both are irreversible and the copy says so; the factory
 option also warns that a new OpenRouter key and a new onboarding will be
-required.
+required. A reset that fails shows its error inside the dialog, next to the
+actions, keeping the choice so it can be confirmed again.
 
 ## Known risks
 
@@ -74,8 +87,21 @@ required.
   and that operation reports an error (accepted, same as spec 13).
 - The profile and key files are removed after the database commit, so a
   failure between the steps leaves content erased but registration intact.
-  The app reloads anyway (the error goes to the log) and the user can run
-  the factory reset again to finish it.
+  The app reloads anyway (the error goes to the log). What the user can do
+  next depends on the step that failed:
+  - **Deleting the profile failed**: profile and key are both still there,
+    so the app reloads into its normal screens, empty. The user opens
+    Settings and runs the factory reset again.
+  - **Clearing the key failed** (`config.yaml` could not be read or
+    written): the profile is already gone but the key is still saved, so the
+    app skips the key gate and reloads on onboarding, not Settings. The user
+    first fixes what blocks `config.yaml` (its permissions, a full disk, or
+    YAML edited by hand that no longer parses; the log names the error),
+    then completes onboarding to reach Settings again, and runs the factory
+    reset again there.
+- A reset waits for a running import to leave the knowledge index. Reset
+  local data does not cancel the import's LLM calls, so during a long import
+  it can give up after 30 s; the user retries once the import is done.
 
 ## Acceptance Criteria
 

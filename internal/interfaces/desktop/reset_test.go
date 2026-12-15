@@ -21,13 +21,31 @@ import (
 	resetmocks "github.com/santaniello/athena/internal/domain/reset/mocks"
 )
 
+// hasDeadline matches the bounded context every wait of a reset runs under.
+func hasDeadline() any {
+	return mock.MatchedBy(func(ctx context.Context) bool {
+		_, ok := ctx.Deadline()
+		return ok
+	})
+}
+
+// freeIndex is an index guard whose reservation is free, when a reset gets
+// that far.
+func freeIndex(t *testing.T) *resetappmocks.MockIndexGuard {
+	t.Helper()
+	index := resetappmocks.NewMockIndexGuard(t)
+	index.EXPECT().AwaitMutation(hasDeadline()).Return(nil).Maybe()
+	index.EXPECT().EndMutation().Maybe()
+	return index
+}
+
 func newTestResetApp(
 	t *testing.T,
 	resetter *resetmocks.MockResetter,
 	vectorStore *knowledgemocks.MockVectorStore,
 ) (app *App, reloaded *bool) {
 	t.Helper()
-	service := applicationreset.NewService(resetter, vectorStore, nil, nil, nil)
+	service := applicationreset.NewService(resetter, vectorStore, freeIndex(t), nil, nil, nil)
 	app = NewApp(nil, nil, nil, nil, nil, nil, nil, nil, nil, service)
 	app.Startup(context.Background())
 	reloaded = new(bool)
@@ -94,7 +112,7 @@ func newTestFactoryResetApp(
 	t.Helper()
 	vectorStore := knowledgemocks.NewMockVectorStore(t)
 	vectorStore.EXPECT().ReplaceAll(context.Background(), []knowledge.Chunk(nil)).Return(nil).Maybe()
-	service := applicationreset.NewService(resetter, vectorStore, profiles, configStore, llm)
+	service := applicationreset.NewService(resetter, vectorStore, freeIndex(t), profiles, configStore, llm)
 	logged = new(bytes.Buffer)
 	app = NewApp(nil, profiles, configStore, nil, nil, nil, nil, llm, nil, service,
 		WithLogger(slog.New(slog.NewTextHandler(logged, nil))))
@@ -108,7 +126,7 @@ func newTestFactoryResetApp(
 func suspendingLLM(t *testing.T) *resetappmocks.MockLiveLLM {
 	t.Helper()
 	llm := resetappmocks.NewMockLiveLLM(t)
-	llm.EXPECT().SuspendCalls(mock.Anything).Return(func() {}, nil).Once()
+	llm.EXPECT().SuspendCalls(hasDeadline()).Return(func() {}, nil).Once()
 	return llm
 }
 

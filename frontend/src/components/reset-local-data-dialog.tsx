@@ -9,12 +9,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 
 type ResetScope = 'content' | 'factory'
 
 interface ResetLocalDataDialogProps {
   open: boolean
   pending: boolean
+  // error is the last failed reset's message, shown inside the dialog next to
+  // the actions so it is not hidden behind the overlay.
+  error?: string
   onCancel: () => void
   onConfirm: (scope: ResetScope) => void
 }
@@ -54,7 +58,13 @@ const OPTIONS: ResetOption[] = [
 // forgotten on close, so a destructive option never carries over. See
 // specs/phases/phase-01-desktop-mvp/13-reset-local-data.md and
 // 16-factory-reset.md — both are irreversible.
-function ResetLocalDataDialog({ open, pending, onCancel, onConfirm }: ResetLocalDataDialogProps) {
+function ResetLocalDataDialog({
+  open,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: ResetLocalDataDialogProps) {
   const [scope, setScope] = useState<ResetScope | null>(null)
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
@@ -99,6 +109,11 @@ function ResetLocalDataDialog({ open, pending, onCancel, onConfirm }: ResetLocal
             </label>
           ))}
         </div>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
           <AlertDialogAction

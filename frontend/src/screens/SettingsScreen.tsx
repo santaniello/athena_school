@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ModelSettingsSection } from '@/components/model-settings-section'
 import { PassScoreSection } from '@/components/pass-score-section'
 import { OpenRouterKeyForm } from '@/components/openrouter-key-form'
@@ -61,11 +60,6 @@ function SettingsScreen() {
           Permanently delete your study data, or erase the app back to its first launch. You will
           see what each option deletes and keeps before anything runs.
         </p>
-        {resetError && (
-          <Alert variant="destructive">
-            <AlertDescription>{resetError}</AlertDescription>
-          </Alert>
-        )}
         <Button
           type="button"
           variant="destructive"
@@ -79,7 +73,11 @@ function SettingsScreen() {
       <ResetLocalDataDialog
         open={isResetDialogOpen}
         pending={isResetting}
-        onCancel={() => setIsResetDialogOpen(false)}
+        error={resetError}
+        onCancel={() => {
+          setIsResetDialogOpen(false)
+          setResetError('')
+        }}
         onConfirm={(scope) => void handleReset(scope)}
       />
     </div>

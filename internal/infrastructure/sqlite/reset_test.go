@@ -17,7 +17,7 @@ func TestReset_clearsEveryArchitectureLabAndQuizTable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "athena.db")
 	db, err := Open(path)
 	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
+	defer func() { assert.NoError(t, db.Close()) }()
 
 	_, err = db.Exec(`
 		INSERT INTO folders (id, name, created_at) VALUES ('custom', 'Custom', CURRENT_TIMESTAMP);
@@ -85,7 +85,7 @@ func TestReset_clearsStudyAndKnowledgeDataAndEveryFolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "athena.db")
 	db, err := Open(path)
 	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
+	defer func() { assert.NoError(t, db.Close()) }()
 
 	_, err = db.Exec(`
 		INSERT INTO folders (id, name, created_at) VALUES ('custom', 'Custom', CURRENT_TIMESTAMP);
@@ -137,7 +137,7 @@ func TestReset_factoryScope_alsoDeletesTheUsageHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "athena.db")
 	db, err := Open(path)
 	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
+	defer func() { assert.NoError(t, db.Close()) }()
 	_, err = db.Exec(`
 		INSERT INTO folders (id, name, created_at) VALUES ('custom', 'Custom', CURRENT_TIMESTAMP);
 		INSERT INTO sessions (id, topic, mode, folder_id, started_at) VALUES ('session-1', 'Go', 'socratic', 'custom', CURRENT_TIMESTAMP);
@@ -162,7 +162,7 @@ func TestReset_contentScope_keepsTheUsageHistory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "athena.db")
 	db, err := Open(path)
 	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
+	defer func() { assert.NoError(t, db.Close()) }()
 	_, err = db.Exec(`INSERT INTO usage (id, session_id, model, input_tokens, output_tokens, cost, created_at) VALUES ('usage-1', NULL, 'gpt', 10, 20, 0.01, CURRENT_TIMESTAMP)`)
 	require.NoError(t, err)
 

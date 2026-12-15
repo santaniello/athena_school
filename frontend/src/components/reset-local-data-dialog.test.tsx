@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ResetLocalDataDialog } from './reset-local-data-dialog'
 
@@ -132,5 +132,18 @@ describe('ResetLocalDataDialog', () => {
     expect(screen.getByRole('button', { name: 'Resetting...' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     expect(screen.getByRole('radio', { name: 'Factory reset' })).toBeDisabled()
+  })
+
+  it('shows the failed reset error inside the dialog and keeps the choice', async () => {
+    // Given a choice was confirmed and the reset failed
+    const user = userEvent.setup()
+    const props = { onCancel: vi.fn(), onConfirm: vi.fn() }
+    const { rerender } = render(<ResetLocalDataDialog open pending={false} {...props} />)
+    await user.click(screen.getByRole('radio', { name: 'Factory reset' }))
+    rerender(<ResetLocalDataDialog open pending={false} error="reset: boom" {...props} />)
+
+    // Then the error is inside the dialog and the same choice can be confirmed again
+    expect(within(screen.getByRole('alertdialog')).getByText('reset: boom')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Yes, factory reset' })).toBeEnabled()
   })
 })

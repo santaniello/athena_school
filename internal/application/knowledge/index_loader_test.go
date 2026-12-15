@@ -579,3 +579,56 @@ func TestRetry_switchingBackLoadsThePreviousModelsChunksAgain(t *testing.T) {
 	// verify both reloads)
 	assert.True(t, loader.Status().HasSnapshot)
 }
+
+func TestAwaitMutation_waitsForTheHeldReservation(t *testing.T) {
+	// Given a loader whose reservation is held by a mutation
+	loader := NewIndexLoader(knowledgemocks.NewMockChunkRepository(t), knowledgemocks.NewMockVectorStore(t),
+		domainllm.FixedEmbeddingModel(testEmbeddingModel))
+	require.NoError(t, loader.BeginMutation())
+	acquired := make(chan error, 1)
+
+	// When awaiting the reservation, and the mutation then ends
+	go func() { acquired <- loader.AwaitMutation(context.Background()) }()
+	select {
+	case err := <-acquired:
+		t.Fatalf("AwaitMutation returned %v while the reservation was held", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	loader.EndMutation()
+
+	// Then the wait ends with the reservation, which blocks other mutations
+	require.NoError(t, <-acquired)
+	assert.ErrorIs(t, loader.BeginMutation(), ErrIndexLoading)
+	loader.EndMutation()
+}
+
+func TestAwaitMutation_takesAFreeReservationAtOnce(t *testing.T) {
+	// Given a loader nobody holds
+	loader := NewIndexLoader(knowledgemocks.NewMockChunkRepository(t), knowledgemocks.NewMockVectorStore(t),
+		domainllm.FixedEmbeddingModel(testEmbeddingModel))
+
+	// When awaiting the reservation with a context that has already ended
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := loader.AwaitMutation(ctx)
+
+	// Then it is taken without waiting
+	require.NoError(t, err)
+	loader.EndMutation()
+}
+
+func TestAwaitMutation_givesUpWhenTheContextEnds(t *testing.T) {
+	// Given a loader whose reservation stays held
+	loader := NewIndexLoader(knowledgemocks.NewMockChunkRepository(t), knowledgemocks.NewMockVectorStore(t),
+		domainllm.FixedEmbeddingModel(testEmbeddingModel))
+	require.NoError(t, loader.BeginMutation())
+	defer loader.EndMutation()
+
+	// When awaiting it with a short deadline
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	err := loader.AwaitMutation(ctx)
+
+	// Then the deadline is reported
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}

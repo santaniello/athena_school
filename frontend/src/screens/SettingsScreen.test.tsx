@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   FactoryReset,
@@ -176,8 +176,12 @@ describe('SettingsScreen', () => {
     // When confirming
     await user.click(screen.getByRole('button', { name: 'Yes, reset local data' }))
 
-    // Then the error is shown and the dialog's action is usable again
-    expect(await screen.findByText('sqlite: resetting local data: boom')).toBeInTheDocument()
+    // Then the error is shown inside the dialog and its action is usable again
+    expect(
+      await within(screen.getByRole('alertdialog')).findByText(
+        'sqlite: resetting local data: boom',
+      ),
+    ).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Yes, reset local data' })).toBeEnabled()
   })
 
@@ -191,8 +195,10 @@ describe('SettingsScreen', () => {
     // When confirming
     await user.click(screen.getByRole('button', { name: 'Yes, factory reset' }))
 
-    // Then the error is shown and the choice can be confirmed again
-    expect(await screen.findByText('reset: deleting the profile: boom')).toBeInTheDocument()
+    // Then the error is shown inside the dialog and the choice can be confirmed again
+    expect(
+      await within(screen.getByRole('alertdialog')).findByText('reset: deleting the profile: boom'),
+    ).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Yes, factory reset' })).toBeEnabled()
   })
 

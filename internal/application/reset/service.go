@@ -27,9 +27,18 @@ import (
 // whatever still shows it; running the factory reset again finishes the job.
 var ErrRegistrationNotErased = errors.New("reset: the study data was erased but the registration was not")
 
-// suspendTimeout bounds the wait for the running LLM calls to return once
-// cancelled; past it the factory reset gives up before deleting anything.
-const suspendTimeout = 30 * time.Second
+// waitTimeout bounds each wait a reset does before deleting anything: for the
+// running LLM calls to return once cancelled, and for a running import to
+// leave the knowledge index. Past it the reset gives up and deletes nothing.
+const waitTimeout = 30 * time.Second
+
+// IndexGuard reserves the knowledge index against the knowledge mutations
+// (imports, deletions), which hold the same reservation from their commit to
+// their VectorStore reconciliation. Implemented by knowledge.IndexLoader.
+type IndexGuard interface {
+	AwaitMutation(ctx context.Context) error
+	EndMutation()
+}
 
 // LiveLLM is the running LLM client: the factory reset stops its calls while
 // it deletes the usage history, then makes it forget the key.
@@ -39,11 +48,12 @@ type LiveLLM interface {
 }
 
 // Service implements ResetLocalData and FactoryReset against a
-// domainreset.Resetter, a knowledge.VectorStore, a domainprofile.Store, a
-// domainconfig.Store and the live LLM client.
+// domainreset.Resetter, a knowledge.VectorStore and its IndexGuard, a
+// domainprofile.Store, a domainconfig.Store and the live LLM client.
 type Service struct {
 	resetter    domainreset.Resetter
 	vectorStore knowledge.VectorStore
+	index       IndexGuard
 	profiles    domainprofile.Store
 	config      domainconfig.Store
 	llm         LiveLLM
@@ -55,12 +65,13 @@ type Service struct {
 func NewService(
 	resetter domainreset.Resetter,
 	vectorStore knowledge.VectorStore,
+	index IndexGuard,
 	profiles domainprofile.Store,
 	config domainconfig.Store,
 	llm LiveLLM,
 	options ...Option,
 ) *Service {
-	service := &Service{resetter: resetter, vectorStore: vectorStore, profiles: profiles, config: config, llm: llm}
+	service := &Service{resetter: resetter, vectorStore: vectorStore, index: index, profiles: profiles, config: config, llm: llm}
 	for _, option := range options {
 		option(service)
 	}
@@ -101,12 +112,15 @@ func (s *Service) ResetLocalData(ctx context.Context) error {
 // wrapped in ErrRegistrationNotErased — see
 // specs/phases/phase-01-desktop-mvp/16-factory-reset.md.
 func (s *Service) FactoryReset(ctx context.Context) error {
-	suspendCtx, cancel := context.WithTimeout(ctx, suspendTimeout)
+	suspendCtx, cancel := context.WithTimeout(ctx, waitTimeout)
 	resume, err := s.llm.SuspendCalls(suspendCtx)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("reset: stopping the running AI calls: %w", err)
 	}
+	// On a registration failure the calls resume with the old key on purpose:
+	// it is still on disk, and the live client must match what Settings and
+	// the key gate read from there.
 	defer resume()
 
 	if err := s.clearContent(ctx, domainreset.ScopeFactory, "factory_reset"); err != nil {
@@ -123,6 +137,16 @@ func (s *Service) FactoryReset(ctx context.Context) error {
 }
 
 func (s *Service) clearContent(ctx context.Context, scope domainreset.Scope, operation string) error {
+	// The reservation keeps an import from publishing its chunks into the
+	// index between the delete and the ReplaceAll below.
+	waitCtx, cancel := context.WithTimeout(ctx, waitTimeout)
+	err := s.index.AwaitMutation(waitCtx)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("reset: waiting for a running import to finish: %w", err)
+	}
+	defer s.index.EndMutation()
+
 	if err := s.resetter.Reset(ctx, scope); err != nil {
 		return fmt.Errorf("reset: clearing local storage: %w", err)
 	}

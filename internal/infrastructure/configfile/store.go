@@ -4,6 +4,7 @@
 package configfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -97,8 +98,45 @@ func (s *Store) Save(cfg config.Config) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return fmt.Errorf("configfile: creating config directory: %w", err)
 	}
-	if err := os.WriteFile(s.path, data, 0o600); err != nil {
+	if err := writeFileAtomic(s.path, data); err != nil {
 		return fmt.Errorf("configfile: writing config file: %w", err)
+	}
+	return nil
+}
+
+// createTemp creates writeFileAtomic's temporary file; tests replace it to
+// make the write fail.
+var createTemp = os.CreateTemp
+
+// writeFileAtomic writes data to a temporary owner-only file next to path and
+// renames it over path only once it is complete, so a failed write leaves the
+// previous file as it was instead of truncated.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := createTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, removeIfPresent(tmp.Name()))
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Sync(); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// removeIfPresent deletes path; a path that is already gone is not an error.
+func removeIfPresent(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
