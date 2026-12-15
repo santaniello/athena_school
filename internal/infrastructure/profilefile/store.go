@@ -5,6 +5,7 @@ package profilefile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,4 +50,13 @@ func (s *Store) Load() (profile.UserProfile, error) {
 		return profile.UserProfile{}, fmt.Errorf("profilefile: decoding profile file: %w", err)
 	}
 	return p, nil
+}
+
+// Delete removes the profile file. A file that does not exist is not an
+// error, so deleting twice is safe.
+func (s *Store) Delete() error {
+	if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("profilefile: deleting profile file: %w", err)
+	}
+	return nil
 }

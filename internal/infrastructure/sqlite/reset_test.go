@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	domainreset "github.com/santaniello/athena/internal/domain/reset"
 )
 
 func TestReset_clearsEveryArchitectureLabAndQuizTable(t *testing.T) {
@@ -15,7 +17,7 @@ func TestReset_clearsEveryArchitectureLabAndQuizTable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "athena.db")
 	db, err := Open(path)
 	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
+	defer func() { assert.NoError(t, db.Close()) }()
 
 	_, err = db.Exec(`
 		INSERT INTO folders (id, name, created_at) VALUES ('custom', 'Custom', CURRENT_TIMESTAMP);
@@ -61,7 +63,7 @@ func TestReset_clearsEveryArchitectureLabAndQuizTable(t *testing.T) {
 	require.NoError(t, err)
 
 	// When resetting local data
-	require.NoError(t, NewResetter(db).Reset(context.Background()))
+	require.NoError(t, NewResetter(db).Reset(context.Background(), domainreset.ScopeContent))
 
 	// Then every Architecture Lab table is empty
 	for _, table := range []string{
@@ -83,7 +85,7 @@ func TestReset_clearsStudyAndKnowledgeDataAndEveryFolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "athena.db")
 	db, err := Open(path)
 	require.NoError(t, err)
-	defer func() { _ = db.Close() }()
+	defer func() { assert.NoError(t, db.Close()) }()
 
 	_, err = db.Exec(`
 		INSERT INTO folders (id, name, created_at) VALUES ('custom', 'Custom', CURRENT_TIMESTAMP);
@@ -104,7 +106,7 @@ func TestReset_clearsStudyAndKnowledgeDataAndEveryFolder(t *testing.T) {
 	resetter := NewResetter(db)
 
 	// When resetting local data
-	resetErr := resetter.Reset(context.Background())
+	resetErr := resetter.Reset(context.Background(), domainreset.ScopeContent)
 
 	// Then it succeeds
 	require.NoError(t, resetErr)
@@ -128,4 +130,47 @@ func TestReset_clearsStudyAndKnowledgeDataAndEveryFolder(t *testing.T) {
 	var usageSessionID *string
 	require.NoError(t, db.QueryRow(`SELECT session_id FROM usage WHERE id = 'usage-1'`).Scan(&usageSessionID))
 	assert.Nil(t, usageSessionID)
+}
+
+func TestReset_factoryScope_alsoDeletesTheUsageHistory(t *testing.T) {
+	// Given a database with a session and a usage record linked to it
+	path := filepath.Join(t.TempDir(), "athena.db")
+	db, err := Open(path)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, db.Close()) }()
+	_, err = db.Exec(`
+		INSERT INTO folders (id, name, created_at) VALUES ('custom', 'Custom', CURRENT_TIMESTAMP);
+		INSERT INTO sessions (id, topic, mode, folder_id, started_at) VALUES ('session-1', 'Go', 'socratic', 'custom', CURRENT_TIMESTAMP);
+		INSERT INTO usage (id, session_id, model, input_tokens, output_tokens, cost, created_at) VALUES ('usage-1', 'session-1', 'gpt', 10, 20, 0.01, CURRENT_TIMESTAMP);
+		INSERT INTO usage (id, session_id, model, input_tokens, output_tokens, cost, created_at) VALUES ('usage-2', NULL, 'gpt', 10, 20, 0.01, CURRENT_TIMESTAMP);
+	`)
+	require.NoError(t, err)
+
+	// When running the factory reset
+	require.NoError(t, NewResetter(db).Reset(context.Background(), domainreset.ScopeFactory))
+
+	// Then the sessions are gone and so is every usage record, detached or not
+	for _, table := range []string{"sessions", "folders", "usage"} {
+		var count int
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM `+table).Scan(&count))
+		assert.Equalf(t, 0, count, "expected table %s to be empty", table)
+	}
+}
+
+func TestReset_contentScope_keepsTheUsageHistory(t *testing.T) {
+	// Given a usage record that was never linked to a session
+	path := filepath.Join(t.TempDir(), "athena.db")
+	db, err := Open(path)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, db.Close()) }()
+	_, err = db.Exec(`INSERT INTO usage (id, session_id, model, input_tokens, output_tokens, cost, created_at) VALUES ('usage-1', NULL, 'gpt', 10, 20, 0.01, CURRENT_TIMESTAMP)`)
+	require.NoError(t, err)
+
+	// When resetting only the content
+	require.NoError(t, NewResetter(db).Reset(context.Background(), domainreset.ScopeContent))
+
+	// Then the usage record is still there
+	var count int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM usage`).Scan(&count))
+	assert.Equal(t, 1, count)
 }

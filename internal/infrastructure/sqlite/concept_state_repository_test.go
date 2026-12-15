@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	domainreset "github.com/santaniello/athena/internal/domain/reset"
 	domainstudy "github.com/santaniello/athena/internal/domain/study"
 )
 
@@ -225,7 +226,7 @@ func TestReset_clearsConcepts(t *testing.T) {
 	require.NoError(t, repo.Upsert(context.Background(), concept("session-1", "gone", domainstudy.StatusIntroduced, 0)))
 
 	// When resetting local data
-	require.NoError(t, NewResetter(db).Reset(context.Background()))
+	require.NoError(t, NewResetter(db).Reset(context.Background(), domainreset.ScopeContent))
 
 	// Then the table is empty
 	var count int

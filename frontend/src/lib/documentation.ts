@@ -232,7 +232,7 @@ const DOCUMENTATION: DocSection[] = [
       {
         term: 'Settings',
         description:
-          'Choose the model behind each AI feature, set the minimum passing score for challenges, change your key or reset local data; it applies immediately.',
+          'Choose the model behind each AI feature, set the minimum passing score for challenges, change your key, or reset: Reset local data erases your sessions, folders and knowledge but keeps your key, profile and usage history, while Factory reset also erases the key, profile and usage history so Athena starts over (the dialog lists what each deletes and keeps before anything runs); it applies immediately.',
       },
       {
         term: 'Architecture Lab',

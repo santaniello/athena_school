@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/santaniello/athena/internal/application/oplog"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
@@ -110,8 +111,34 @@ func (l *IndexLoader) BeginMutation() error {
 	return nil
 }
 
+// awaitMutationPoll is how often AwaitMutation retries the reservation.
+const awaitMutationPoll = 10 * time.Millisecond
+
+// AwaitMutation is BeginMutation for a caller that must wait its turn instead
+// of failing: the local-data and factory resets, which must not run while an
+// import is between its commit and its VectorStore reconciliation. It retries
+// until the reservation is free or ctx ends, and then returns ctx's error.
+// Callers must call EndMutation exactly once after a nil return.
+func (l *IndexLoader) AwaitMutation(ctx context.Context) error {
+	if l.opMu.TryLock() {
+		return nil
+	}
+	ticker := time.NewTicker(awaitMutationPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if l.opMu.TryLock() {
+				return nil
+			}
+		}
+	}
+}
+
 // EndMutation releases the reservation acquired by a successful
-// BeginMutation.
+// BeginMutation or AwaitMutation.
 func (l *IndexLoader) EndMutation() {
 	l.opMu.Unlock()
 }

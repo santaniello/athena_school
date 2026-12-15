@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ModelSettingsSection } from '@/components/model-settings-section'
 import { PassScoreSection } from '@/components/pass-score-section'
 import { OpenRouterKeyForm } from '@/components/openrouter-key-form'
-import { ResetLocalDataDialog } from '@/components/reset-local-data-dialog'
+import { ResetLocalDataDialog, type ResetScope } from '@/components/reset-local-data-dialog'
 import { hasOpenRouterKey } from '@/lib/openrouterKey'
-import { ResetLocalData } from '../../wailsjs/go/desktop/App'
+import { FactoryReset, ResetLocalData } from '../../wailsjs/go/desktop/App'
 
 // Lets the user pick the model behind each AI feature, set the minimum
-// passing score of a challenge, edit the OpenRouter key and reset local data. The profile fields live in ProfileScreen. See
+// passing score of a challenge, edit the OpenRouter key and reset local data or the whole app. The profile fields live in ProfileScreen. See
 // specs/phases/phase-01-desktop-mvp/08-settings.md.
 function SettingsScreen() {
   const [hasKey, setHasKey] = useState<boolean | null>(null)
@@ -21,16 +20,16 @@ function SettingsScreen() {
     void hasOpenRouterKey().then(setHasKey)
   }, [])
 
-  async function handleResetLocalData() {
+  async function handleReset(scope: ResetScope) {
     setResetError('')
     setIsResetting(true)
     try {
-      // On success the app reloads (see ResetLocalData in
+      // On success the app reloads (see ResetLocalData and FactoryReset in
       // internal/interfaces/desktop/reset.go), so there is nothing to
       // update here — this component is about to be torn down.
-      await ResetLocalData()
+      await (scope === 'factory' ? FactoryReset() : ResetLocalData())
     } catch (err) {
-      setResetError(err instanceof Error ? err.message : 'Failed to reset local data.')
+      setResetError(err instanceof Error ? err.message : 'Failed to reset.')
       setIsResetting(false)
     }
   }
@@ -58,29 +57,28 @@ function SettingsScreen() {
       <div className="flex flex-col gap-4 border-t border-border pt-8">
         <h2 className="font-heading text-lg font-semibold text-destructive">Danger zone</h2>
         <p className="text-sm text-muted-foreground">
-          Permanently delete every study session, every folder you created, and your entire
-          knowledge base. Your OpenRouter key and profile are not affected.
+          Permanently delete your study data, or erase the app back to its first launch. You will
+          see what each option deletes and keeps before anything runs.
         </p>
-        {resetError && (
-          <Alert variant="destructive">
-            <AlertDescription>{resetError}</AlertDescription>
-          </Alert>
-        )}
         <Button
           type="button"
           variant="destructive"
           className="self-start"
           onClick={() => setIsResetDialogOpen(true)}
         >
-          Reset local data
+          Reset data…
         </Button>
       </div>
 
       <ResetLocalDataDialog
         open={isResetDialogOpen}
         pending={isResetting}
-        onCancel={() => setIsResetDialogOpen(false)}
-        onConfirm={() => void handleResetLocalData()}
+        error={resetError}
+        onCancel={() => {
+          setIsResetDialogOpen(false)
+          setResetError('')
+        }}
+        onConfirm={(scope) => void handleReset(scope)}
       />
     </div>
   )

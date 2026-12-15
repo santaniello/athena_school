@@ -326,3 +326,67 @@ func TestStore_Load_emptyLoggingSectionIsNotAnError(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, config.Logging{}, loaded.Logging)
 }
+
+// readOnlyTemp makes writeFileAtomic's temporary file refuse writes for the
+// rest of the test.
+func readOnlyTemp(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() { createTemp = os.CreateTemp })
+	createTemp = func(dir, pattern string) (*os.File, error) {
+		file, err := os.CreateTemp(dir, pattern)
+		if err != nil {
+			return nil, err
+		}
+		if err := file.Close(); err != nil {
+			return nil, err
+		}
+		return os.Open(file.Name())
+	}
+}
+
+func TestStore_Save_keepsThePreviousFileAndNoTemporaryFileWhenTheWriteFails(t *testing.T) {
+	// Given a saved config, and a write that will fail half-way
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	store := NewStore(path)
+	previous := config.Config{OpenRouterKey: "sk-or-old", PassScore: 70}
+	require.NoError(t, store.Save(previous))
+	readOnlyTemp(t)
+
+	// When saving a new config
+	err := store.Save(config.Config{})
+
+	// Then the save fails, the previous file is intact and the temporary
+	// file is gone
+	require.Error(t, err)
+	loaded, loadErr := store.Load()
+	require.NoError(t, loadErr)
+	assert.Equal(t, previous, loaded)
+	entries, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "config.yaml", entries[0].Name())
+}
+
+func TestStore_Save_leavesNoTemporaryFileBehindWhenTheRenameFails(t *testing.T) {
+	// Given a config path whose target cannot be replaced, because it is a
+	// directory with something in it
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	require.NoError(t, os.MkdirAll(filepath.Join(path, "child"), 0o700))
+	store := NewStore(path)
+
+	// When saving, and then saving successfully elsewhere in the same directory
+	err := store.Save(config.Config{OpenRouterKey: "k"})
+	require.Error(t, err)
+	require.NoError(t, NewStore(filepath.Join(dir, "other.yaml")).Save(config.Config{OpenRouterKey: "k"}))
+
+	// Then only the two targets are left: no temporary file
+	entries, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr)
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	assert.ElementsMatch(t, []string{"config.yaml", "other.yaml"}, names)
+}

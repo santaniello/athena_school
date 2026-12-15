@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+
+	domainreset "github.com/santaniello/athena/internal/domain/reset"
 )
 
 // Resetter is the SQLite-backed implementation of reset.Resetter.
@@ -22,13 +24,15 @@ func NewResetter(db *sql.DB) *Resetter {
 // (challenges, rubrics, attempts, submissions, evaluations, hints, defense
 // turns, session links and pending offers) and every Interactive Quiz row
 // (quizzes, questions, attempts and answers) and the tutor's per-session
-// concepts, atomically. usage survives
+// concepts, atomically. With domainreset.ScopeContent usage survives
 // detached (session_id set NULL by its own foreign key),
 // matching how deleting one session already behaves — see
 // TestOpen_migratesLegacyForeignKeysAndDetachesUsageWithoutRemovingIt.
+// With domainreset.ScopeFactory the usage history is deleted too, in the
+// same transaction (see specs/phases/phase-01-desktop-mvp/16-factory-reset.md).
 // Knowledge rows already leave through the sessions' ON DELETE CASCADE; the
 // explicit deletes below only make the reset independent of that.
-func (r *Resetter) Reset(ctx context.Context) error {
+func (r *Resetter) Reset(ctx context.Context, scope domainreset.Scope) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("sqlite: beginning reset transaction: %w", err)
@@ -81,6 +85,12 @@ func (r *Resetter) Reset(ctx context.Context) error {
 		{`DELETE FROM knowledge_items`, nil},
 		{`DELETE FROM knowledge_chunks`, nil},
 		{`DELETE FROM ingested_files`, nil},
+	}
+	if scope == domainreset.ScopeFactory {
+		statements = append(statements, struct {
+			query string
+			args  []any
+		}{`DELETE FROM usage`, nil})
 	}
 	for _, stmt := range statements {
 		if _, err := tx.ExecContext(ctx, stmt.query, stmt.args...); err != nil {
