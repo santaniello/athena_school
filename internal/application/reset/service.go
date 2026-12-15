@@ -107,9 +107,10 @@ func (s *Service) ResetLocalData(ctx context.Context) error {
 // history, then the onboarding profile and finally the OpenRouter key (only
 // the key: the other config settings are preferences and stay), on disk and
 // in the live LLM client. It first suspends the LLM calls and waits for the
-// running ones to return, so none records usage after the delete; they stay
-// suspended until the key is gone. A failure after the content is erased is
-// wrapped in ErrRegistrationNotErased — see
+// running ones to return, so none records usage after the delete. On success
+// they stay suspended until the live key is gone; a failure after the content
+// is erased is wrapped in ErrRegistrationNotErased, and they resume with the
+// key still on disk — see
 // specs/phases/phase-01-desktop-mvp/16-factory-reset.md.
 func (s *Service) FactoryReset(ctx context.Context) error {
 	suspendCtx, cancel := context.WithTimeout(ctx, waitTimeout)

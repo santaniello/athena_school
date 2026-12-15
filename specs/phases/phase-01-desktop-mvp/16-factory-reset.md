@@ -47,8 +47,10 @@ profile, lands on the key gate and then onboarding.
   have returned, usage recording included. Without it, a stream or a
   generation still running would record its usage after the
   `DELETE FROM usage`, and with the old key. If the calls do not return in
-  time, the reset gives up before erasing anything. The calls stay suspended
-  until the live key is empty, so none starts with the old key in between.
+  time, the reset gives up before erasing anything. On success the calls stay
+  suspended until the live key is empty, so none starts with the old key in
+  between; on a registration failure they resume with the key that is still
+  on disk (see below).
 - Both resets clear SQLite and the vector index holding the knowledge
   index's mutation reservation (`IndexLoader.AwaitMutation`, waiting up to
   30 s), the same one an import holds from its commit to its `store.Add`.
