@@ -346,3 +346,56 @@ func TestCreate_leavesNothingWhenTheSnapshotWasNotWritten(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Empty(t, entries)
 }
+
+func TestCreate_doesNotReplaceABackupWithTheSameName(t *testing.T) {
+	// Given a stored backup
+	archive, dir := newTestArchive(t)
+	createTestBackup(t, archive, testName, time.Now(), "first")
+
+	// When creating another one with the same name
+	err := archive.Create(context.Background(), testName, testManifest(time.Now()), testSettings(), writeDatabaseWith("second"))
+
+	// Then it is refused, the first backup is intact and nothing is left over
+	require.ErrorIs(t, err, backup.ErrExists)
+	opened, openErr := archive.Open(testName)
+	require.NoError(t, openErr)
+	defer func() { assert.NoError(t, opened.Close()) }()
+	content, readErr := os.ReadFile(opened.DBPath)
+	require.NoError(t, readErr)
+	assert.Equal(t, "first", string(content))
+	entries, dirErr := os.ReadDir(dir)
+	require.NoError(t, dirErr)
+	assert.Len(t, entries, 2, "the backup and the extraction directory of Open")
+}
+
+func TestCreate_refusesADatabaseTooLargeToBeOpenedLater(t *testing.T) {
+	tests := []struct {
+		name     string
+		database string
+		wantErr  bool
+	}{
+		{name: "exactly the limit", database: "01234", wantErr: false},
+		{name: "one byte over the limit", database: "012345", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given an archive that opens databases of up to 5 bytes
+			archive, dir := newTestArchive(t)
+			archive.maxDatabaseBytes = 5
+
+			// When creating a backup with that database
+			err := archive.Create(context.Background(), testName, testManifest(time.Now()), testSettings(), writeDatabaseWith(tt.database))
+
+			// Then only a database that Open would accept is stored
+			entries, readErr := os.ReadDir(dir)
+			require.NoError(t, readErr)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Empty(t, entries)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, entries, 1)
+		})
+	}
+}

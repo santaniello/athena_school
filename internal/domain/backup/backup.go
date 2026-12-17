@@ -18,6 +18,9 @@ const FormatVersion = 1
 var (
 	// ErrNotFound means no backup has the requested name.
 	ErrNotFound = errors.New("backup not found")
+	// ErrExists means a backup with that name is already stored. Names have a
+	// one-second resolution, so a second backup in the same second collides.
+	ErrExists = errors.New("a backup with this name already exists")
 	// ErrIncompatible means the backup comes from a newer app (or a newer
 	// file layout) than this one understands.
 	ErrIncompatible = errors.New("backup was made by a newer version of Athena")

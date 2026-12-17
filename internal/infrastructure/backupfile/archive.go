@@ -176,16 +176,26 @@ func (a *Archive) Create(
 	}
 
 	temp := tempPrefix + name
-	if err := writeZip(root, temp, path.Join(staging, databaseEntry), manifest, settings); err != nil {
+	if err := writeZip(root, temp, path.Join(staging, databaseEntry), manifest, settings, a.maxDatabaseBytes); err != nil {
 		return errors.Join(err, root.Remove(temp))
 	}
-	if err := root.Rename(temp, name); err != nil {
-		return errors.Join(fmt.Errorf("backupfile: moving the backup into place: %w", err), root.Remove(temp))
+	// A hard link fails when the name is taken, where a rename would silently
+	// replace the earlier backup.
+	if err := root.Link(temp, name); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			err = backup.ErrExists
+		} else {
+			err = fmt.Errorf("backupfile: moving the backup into place: %w", err)
+		}
+		return errors.Join(err, root.Remove(temp))
+	}
+	if err := root.Remove(temp); err != nil {
+		return fmt.Errorf("backupfile: removing the temporary backup file: %w", err)
 	}
 	return nil
 }
 
-func writeZip(root *os.Root, zipName, databasePath string, manifest backup.Manifest, settings backup.Settings) (err error) {
+func writeZip(root *os.Root, zipName, databasePath string, manifest backup.Manifest, settings backup.Settings, maxDatabaseBytes int64) (err error) {
 	file, err := root.OpenFile(zipName, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("backupfile: creating the backup file: %w", err)
@@ -205,7 +215,7 @@ func writeZip(root *os.Root, zipName, databasePath string, manifest backup.Manif
 	if err := writeJSONEntry(writer, settingsEntry, toSettingsFile(settings)); err != nil {
 		return err
 	}
-	if err := writeDatabaseEntry(root, writer, databasePath); err != nil {
+	if err := writeDatabaseEntry(root, writer, databasePath, maxDatabaseBytes); err != nil {
 		return err
 	}
 	if err := writer.Close(); err != nil {
@@ -225,7 +235,7 @@ func writeJSONEntry(writer *zip.Writer, name string, value any) error {
 	return nil
 }
 
-func writeDatabaseEntry(root *os.Root, writer *zip.Writer, databasePath string) (err error) {
+func writeDatabaseEntry(root *os.Root, writer *zip.Writer, databasePath string, limit int64) (err error) {
 	source, err := root.Open(databasePath)
 	if err != nil {
 		return fmt.Errorf("backupfile: opening the database snapshot: %w", err)
@@ -235,7 +245,11 @@ func writeDatabaseEntry(root *os.Root, writer *zip.Writer, databasePath string) 
 	if err != nil {
 		return fmt.Errorf("backupfile: adding %s: %w", databaseEntry, err)
 	}
-	if _, err := io.Copy(entry, source); err != nil {
+	// The same cap Open applies, so a backup that is stored can be restored.
+	if _, err := copyLimited(entry, source, limit); err != nil {
+		if errors.Is(err, errTooLarge) {
+			return fmt.Errorf("backupfile: the database is larger than the %d bytes a backup can hold", limit)
+		}
 		return fmt.Errorf("backupfile: writing %s: %w", databaseEntry, err)
 	}
 	return nil
