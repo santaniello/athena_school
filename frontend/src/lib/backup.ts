@@ -61,6 +61,10 @@ const KNOWN_ERRORS: Array<[string, string]> = [
     'newer version of Athena',
     'This backup was made by a newer version of Athena. Update Athena to restore it.',
   ],
+  [
+    'a backup with this name already exists',
+    'A backup was already made a moment ago. Wait a second and try again.',
+  ],
   ['backup not found', 'That backup no longer exists.'],
   ['backup file is invalid', 'That file is not a valid Athena backup.'],
   [

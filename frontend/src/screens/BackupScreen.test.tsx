@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   CreateBackup,
@@ -88,6 +88,28 @@ describe('BackupScreen', () => {
     expect(CreateBackup).toHaveBeenCalledTimes(1)
     expect(await screen.findAllByRole('listitem')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Create backup' })).toBeEnabled()
+  })
+
+  it('keeps a backup just created when the first listing answers late', async () => {
+    const user = userEvent.setup()
+    let answerFirstListing: (items: never) => void = () => {}
+    vi.mocked(ListBackups)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerFirstListing = resolve as (items: never) => void
+        }) as never,
+      )
+      .mockResolvedValue([NEWER] as never)
+    render(<BackupScreen />)
+
+    await user.click(screen.getByRole('button', { name: 'Create backup' }))
+    expect(await screen.findAllByRole('listitem')).toHaveLength(1)
+    await act(async () => {
+      answerFirstListing([] as never)
+    })
+
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+    expect(screen.queryByText('No backups yet.')).not.toBeInTheDocument()
   })
 
   it('disables the button and says so while a backup is being created', async () => {

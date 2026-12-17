@@ -47,6 +47,10 @@ describe('backupErrorMessage', () => {
       'backup: stopping the running AI calls: context deadline exceeded',
       'Athena is busy with an import or an AI call. Wait for it to finish and try again.',
     ],
+    [
+      'backup: creating the backup: a backup with this name already exists',
+      'A backup was already made a moment ago. Wait a second and try again.',
+    ],
     ['disk is full', 'Something went wrong. Please try again.'],
   ])('maps "%s"', (raw, expected) => {
     expect(backupErrorMessage(new Error(raw))).toBe(expected)

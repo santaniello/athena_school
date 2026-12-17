@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { BackupConfirmDialog } from '@/components/backup-confirm-dialog'
@@ -32,17 +32,31 @@ function BackupScreen() {
   const [isActing, setIsActing] = useState(false)
   const [actionError, setActionError] = useState('')
 
+  // Every listing takes a number; only the answer to the latest one is shown,
+  // so a slow earlier listing cannot overwrite a newer one.
+  const latestListing = useRef(0)
+
   const refresh = useCallback(async () => {
+    const listing = ++latestListing.current
     try {
-      setItems(await listBackups())
+      const listed = await listBackups()
+      if (listing === latestListing.current) setItems(listed)
     } catch (err) {
-      setError(backupErrorMessage(err))
+      if (listing === latestListing.current) setError(backupErrorMessage(err))
     }
   }, [])
 
   useEffect(() => {
+    const listing = ++latestListing.current
     // setState only runs inside the promise callbacks, after the effect returns.
-    listBackups().then(setItems, (err: unknown) => setError(backupErrorMessage(err)))
+    listBackups().then(
+      (listed) => {
+        if (listing === latestListing.current) setItems(listed)
+      },
+      (err: unknown) => {
+        if (listing === latestListing.current) setError(backupErrorMessage(err))
+      },
+    )
   }, [])
 
   async function handleCreate() {
