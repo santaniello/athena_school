@@ -31,7 +31,7 @@ restore never touches them either.
 ## Design
 
 - `internal/domain/backup`: `Manifest`, `Info`, the errors `ErrNotFound`,
-  `ErrIncompatible` and `ErrInvalid`, and the ports `Snapshotter`,
+  `ErrExists`, `ErrIncompatible` and `ErrInvalid`, and the ports `Snapshotter`,
   `Restorer` and `Archive`.
 - `internal/application/backup.Service`: `Create`, `List`, `Delete`,
   `Restore`.
@@ -43,14 +43,19 @@ restore never touches them either.
     the stored preferences into the current config, **keeping the current
     key**. The current profile is never read or written.
 - `internal/infrastructure/sqlite`: `Snapshotter` (`VACUUM INTO`) and
-  `Restorer`. The restore runs in one transaction on the live database
-  (`ATTACH` the backup copy, then delete and `INSERT ... SELECT` every table
-  found in `sqlite_master`), so a failure rolls back and leaves the data
-  untouched. Discovering the tables avoids a hand-kept list drifting from the
-  migrations.
+  `Restorer`. The snapshot file is made owner-only (0600). The restore first
+  checks, read-only and before any migration, that the file holds the core
+  Athena tables (`usage`, `sessions`, `messages`, `folders`) and refuses
+  anything else with `ErrInvalid`, so an empty or foreign SQLite file cannot
+  wipe the live content. It then copies the pages with the driver's restore
+  (a single write transaction on the live connection), so a failure leaves
+  the data untouched, and no table list is kept by hand.
 - `internal/infrastructure/backupfile`: the zip `Archive`. Backup names are
   validated against path traversal, only the known entries are read, and the
-  uncompressed size is capped.
+  uncompressed database size is capped, on create as well as on open, so a
+  stored backup can always be opened. A backup is published with a hard
+  link, so creating one whose name is taken (names have a one-second
+  resolution) fails with `ErrExists` instead of replacing the earlier file.
 - Wails bindings `CreateBackup`, `ListBackups`, `RestoreBackup(name)`,
   `DeleteBackup(name)`; a successful restore reloads the app.
 
@@ -69,7 +74,14 @@ backup is made first. Errors show inline and do not reload the app.
   losing the disk. Importing a file from elsewhere is out of scope; copying a
   zip into `~/.athena/backups` works as a workaround.
 - A restore during an in-flight study stream errors that stream (same as
-  specs 13 and 16).
+  specs 13 and 16). The restore waits for the AI provider calls to return, but
+  not for what a use case writes to the database after the call, so a very
+  narrow window remains where such a write lands on the restored data. Closing
+  it needs a barrier around the whole use case (tracked in a GitHub issue).
+- If the preferences cannot be saved after the database was restored, the
+  content is already replaced: the restore is partial. The app still reloads,
+  the failure is logged, and the automatic safety backup allows a manual
+  recovery.
 
 ## Acceptance Criteria
 
@@ -78,5 +90,11 @@ backup is made first. Errors show inline and do not reload the app.
 - A restore keeps the current profile and OpenRouter key and replaces the
   study content, usage history and preferences
 - A backup from a newer schema is refused with a clear message
-- A failed restore leaves the data untouched and does not reload the app
+- A restore that fails before the database is replaced leaves the data
+  untouched and does not reload the app. If only saving the preferences fails
+  afterwards, the content is restored, the app reloads and the failure is
+  logged
+- A file that is not an Athena database is refused and changes nothing
+- Creating a backup never replaces an existing one, and a backup whose
+  database is over the size cap is not stored
 - Backup names cannot escape `~/.athena/backups`
