@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/santaniello/athena/internal/domain/backup"
 )
 
 func openBackupTestDB(t *testing.T) (*sql.DB, string) {
@@ -55,6 +57,20 @@ func TestSnapshot_writesAConsistentCopyOfTheDatabase(t *testing.T) {
 	defer func() { assert.NoError(t, copyDB.Close()) }()
 	assert.Equal(t, 1, rowsIn(t, copyDB, "sessions"))
 	assert.Equal(t, 1, rowsIn(t, copyDB, "usage"))
+}
+
+func TestSnapshot_makesTheCopyReadableByTheOwnerOnly(t *testing.T) {
+	// Given a database and the usual umask
+	db, _ := openBackupTestDB(t)
+	dest := filepath.Join(t.TempDir(), "snapshot.db")
+
+	// When snapshotting it
+	require.NoError(t, NewSnapshotter(db).Snapshot(context.Background(), dest))
+
+	// Then the copy is 0600
+	info, err := os.Stat(dest)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
 func TestSnapshot_failsWhenTheDestinationAlreadyExists(t *testing.T) {
@@ -160,10 +176,58 @@ func TestRestore_leavesTheLiveContentUntouchedWhenTheFileIsNotADatabase(t *testi
 	// When restoring it
 	err := NewRestorer(db).Restore(context.Background(), source)
 
-	// Then it fails and the live content is as it was
-	require.Error(t, err)
+	// Then it fails as an invalid backup and the live content is as it was
+	require.ErrorIs(t, err, backup.ErrInvalid)
 	assert.Equal(t, 1, rowsIn(t, db, "sessions WHERE id = 's-live'"))
 	assert.Equal(t, 1, rowsIn(t, db, "messages"))
+}
+
+func TestRestore_refusesADatabaseThatIsNotAnAthenaBackup(t *testing.T) {
+	// Given live content and sources that are valid SQLite files without the
+	// Athena tables: a zero-byte file and a database of some other app
+	other := filepath.Join(t.TempDir(), "other.db")
+	otherDB, err := sql.Open("sqlite", other)
+	require.NoError(t, err)
+	_, err = otherDB.Exec(`CREATE TABLE notes (id TEXT PRIMARY KEY)`)
+	require.NoError(t, err)
+	require.NoError(t, otherDB.Close())
+	empty := filepath.Join(t.TempDir(), "empty.db")
+	require.NoError(t, os.WriteFile(empty, nil, 0o600))
+
+	for name, source := range map[string]string{"zero-byte file": empty, "other app database": other} {
+		t.Run(name, func(t *testing.T) {
+			db, _ := openBackupTestDB(t)
+			seedLiveContent(t, db)
+
+			// When restoring it
+			err := NewRestorer(db).Restore(context.Background(), source)
+
+			// Then it is refused as invalid and the live content is untouched
+			require.ErrorIs(t, err, backup.ErrInvalid)
+			assert.Equal(t, 1, rowsIn(t, db, "sessions WHERE id = 's-live'"))
+			assert.Equal(t, 1, rowsIn(t, db, "usage"))
+		})
+	}
+}
+
+func TestRestore_leavesTheSourceUnmigratedWhenItIsRefused(t *testing.T) {
+	// Given a SQLite file without the Athena tables
+	db, _ := openBackupTestDB(t)
+	source := filepath.Join(t.TempDir(), "other.db")
+	otherDB, err := sql.Open("sqlite", source)
+	require.NoError(t, err)
+	_, err = otherDB.Exec(`CREATE TABLE notes (id TEXT PRIMARY KEY)`)
+	require.NoError(t, err)
+	require.NoError(t, otherDB.Close())
+
+	// When restoring it
+	require.ErrorIs(t, NewRestorer(db).Restore(context.Background(), source), backup.ErrInvalid)
+
+	// Then the check did not run the migrations on it
+	check, err := sql.Open("sqlite", source)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, check.Close()) }()
+	assert.Equal(t, 0, countRows(t, check, `SELECT COUNT(*) FROM sqlite_master WHERE name = 'sessions'`))
 }
 
 func TestRestore_rollsBackWhenTheBackupBreaksAForeignKey(t *testing.T) {
