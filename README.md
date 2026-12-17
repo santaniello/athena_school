@@ -218,6 +218,7 @@ All user data is stored on-device at rest:
 ├── config.yaml        # OpenRouter key and optional per-feature model choices
 ├── profile.json       # User profile (name, area, level, goals)
 ├── athena.db          # SQLite (sessions, knowledge, flashcards, progress, embeddings)
+├── backups/           # Backup files made from the Backup section (never hold the profile or the key)
 └── logs/              # Structured execution logs
 ```
 
@@ -228,6 +229,8 @@ Embeddings live only in `athena.db` (`knowledge_chunks.embedding`, a packed floa
 Picking a file in the Sources panel does not import it right away: Athena reformats it into clean Markdown and shows the result, and every chunk it will create, in a Review dialog — nothing is embedded or written until you approve it there, and cancelling leaves the knowledge base untouched. Approving persists exactly the reviewed text, which is then split into chunks and embedded, and the study session that owns it is the only one that searches them. Either the formatting or the embedding call can fail independently of the import (no OpenRouter key, offline): a formatting failure falls back to your original, unformatted text instead of blocking the review; an embedding failure can still leave a file imported-but-unsearchable, reported as "imported, but not yet searchable" instead of failing, with the in-memory index picking the chunks up on the next load. See [20-import-review-and-formatting.md](specs/phases/phase-02-knowledge-engine/20-import-review-and-formatting.md).
 
 **Adding a web page.** Add in the Sources panel also takes a **Link**: Athena downloads that page directly from your computer (not through OpenRouter or any Athena server), keeps only its readable text, and sends it through the same Review dialog as a note before anything is saved — the page's text reaches OpenRouter for formatting and embedding exactly like a note's does. Addresses on your own machine or private network are refused, and pages that only render with JavaScript or sit behind a login come back empty. A link you merely paste into the chat is not read. See [21-add-link-source.md](specs/phases/phase-02-knowledge-engine/21-add-link-source.md).
+
+The **Backup** section (left menu, above Profile) saves your study content, usage history and preferences to a file in `~/.athena/backups` and restores it later. A backup never includes your profile or your OpenRouter key, and restoring never changes them: the preferences are merged into your current config, which keeps your key. **Create backup** adds a zip to the list; **Restore** asks for confirmation, first saves a safety backup of what you have now, replaces the content and reloads the app; **Delete** removes a backup file. A backup made by a newer version of Athena is refused. Backups live on the same disk as your data, so copy them elsewhere to protect against losing the disk. See [17-backup.md](specs/phases/phase-01-desktop-mvp/17-backup.md).
 
 The models are configurable in **Settings → Models**: one per feature (study chat, conversation summary, query enrichment, note formatting, Architecture Lab, Interactive Quiz, Mind Map) plus the embedding model, each with a "Reset to default". Choices are saved immediately and apply to the next call; a missing `models:` section in `config.yaml` keeps today's defaults.
 

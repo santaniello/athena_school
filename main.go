@@ -17,6 +17,7 @@ import (
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	applicationarchitecture "github.com/santaniello/athena/internal/application/architecture"
+	applicationbackup "github.com/santaniello/athena/internal/application/backup"
 	applicationexercise "github.com/santaniello/athena/internal/application/exercise"
 	"github.com/santaniello/athena/internal/application/folder"
 	applicationingest "github.com/santaniello/athena/internal/application/ingest"
@@ -33,6 +34,7 @@ import (
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 	"github.com/santaniello/athena/internal/infrastructure/athenahome"
+	"github.com/santaniello/athena/internal/infrastructure/backupfile"
 	"github.com/santaniello/athena/internal/infrastructure/configfile"
 	"github.com/santaniello/athena/internal/infrastructure/exercisesource"
 	"github.com/santaniello/athena/internal/infrastructure/mindmapsource"
@@ -306,11 +308,27 @@ func main() {
 	resetter := sqlite.NewResetter(db)
 	resetService := applicationreset.NewService(resetter, vectorStore, indexLoader, profiles, configStore, llmClient, applicationreset.WithLogger(lifecycle.module("application")))
 
+	backupsDir, err := athenahome.File("backups")
+	if err != nil {
+		lifecycle.Fatal("resolving backups directory", err)
+	}
+	backupService := applicationbackup.NewService(applicationbackup.Ports{
+		Archive:     backupfile.NewArchive(backupsDir),
+		Snapshotter: sqlite.NewSnapshotter(db),
+		Restorer:    sqlite.NewRestorer(db),
+		Config:      configStore,
+		Index:       indexLoader,
+		Reloader:    indexLoader,
+		LLM:         llmClient,
+		Settings:    settingsService,
+	}, buildVersion(), sqlite.SchemaVersion(), applicationbackup.WithLogger(lifecycle.module("application")))
+
 	app := desktop.NewApp(
 		onboardingService, profiles, configStore, studyService, folderService, knowledgeService,
 		ingestService, llmClient, indexLoader, resetService,
 		desktop.WithLogger(lifecycle.module("application")),
 		desktop.WithModelSettings(settingsService),
+		desktop.WithBackupService(backupService),
 		desktop.WithAttemptService(attemptService),
 		desktop.WithGenerationService(generationService),
 		desktop.WithHintService(hintService),
