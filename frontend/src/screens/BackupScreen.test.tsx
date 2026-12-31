@@ -4,8 +4,13 @@ import userEvent from '@testing-library/user-event'
 import {
   CreateBackup,
   DeleteBackup,
+  DeleteDriveBackup,
+  GetDriveStatus,
   ListBackups,
+  ListDriveBackups,
   RestoreBackup,
+  RestoreDriveBackup,
+  UploadBackupToDrive,
 } from '../../wailsjs/go/desktop/App'
 import BackupScreen from './BackupScreen'
 
@@ -14,6 +19,17 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   CreateBackup: vi.fn(),
   RestoreBackup: vi.fn(),
   DeleteBackup: vi.fn(),
+  GetDriveStatus: vi.fn(),
+  ListDriveBackups: vi.fn(),
+  UploadBackupToDrive: vi.fn(),
+  RestoreDriveBackup: vi.fn(),
+  DeleteDriveBackup: vi.fn(),
+  ConnectDrive: vi.fn(),
+  ReconnectDrive: vi.fn(),
+  CancelDriveLogin: vi.fn(),
+  DisconnectDrive: vi.fn(),
+  SetDriveEnabled: vi.fn(),
+  SetDriveFolder: vi.fn(),
 }))
 
 const NEWER = {
@@ -29,6 +45,9 @@ const OLDER = {
   appVersion: '1.0.0',
 }
 
+const DISCONNECTED = { connected: false, enabled: false, folderName: '' }
+const CONNECTED = { connected: true, enabled: true, folderName: 'Mine' }
+
 describe('BackupScreen', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -36,6 +55,11 @@ describe('BackupScreen', () => {
     vi.mocked(CreateBackup).mockResolvedValue()
     vi.mocked(RestoreBackup).mockResolvedValue()
     vi.mocked(DeleteBackup).mockResolvedValue()
+    vi.mocked(GetDriveStatus).mockResolvedValue(DISCONNECTED)
+    vi.mocked(ListDriveBackups).mockResolvedValue([] as never)
+    vi.mocked(UploadBackupToDrive).mockResolvedValue()
+    vi.mocked(RestoreDriveBackup).mockResolvedValue()
+    vi.mocked(DeleteDriveBackup).mockResolvedValue()
   })
 
   it('says what a backup holds and that the profile and the key are never included', async () => {
@@ -241,5 +265,140 @@ describe('BackupScreen', () => {
     expect(
       within(await screen.findByRole('alertdialog')).queryByRole('alert'),
     ).not.toBeInTheDocument()
+  })
+
+  describe('Google Drive', () => {
+    const local = () => screen.findByRole('list', { name: 'Backups on this computer' })
+    const remote = () => screen.findByRole('list', { name: 'Backups in Google Drive' })
+
+    it('offers to connect and never lists Drive while it is not connected', async () => {
+      render(<BackupScreen />)
+
+      expect(await screen.findByRole('button', { name: 'Connect Google Drive' })).toBeEnabled()
+      await local()
+      expect(ListDriveBackups).not.toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: /to Google Drive$/ })).not.toBeInTheDocument()
+    })
+
+    it('lists the backups of both places and sends only what Drive misses', async () => {
+      const user = userEvent.setup()
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListDriveBackups)
+        .mockResolvedValueOnce([OLDER] as never)
+        .mockResolvedValue([NEWER, OLDER] as never)
+      render(<BackupScreen />)
+
+      expect(within(await remote()).getAllByRole('listitem')).toHaveLength(1)
+      expect(
+        screen.queryByRole('button', { name: `Send backup ${OLDER.name} to Google Drive` }),
+      ).not.toBeInTheDocument()
+      await user.click(
+        screen.getByRole('button', { name: `Send backup ${NEWER.name} to Google Drive` }),
+      )
+
+      expect(UploadBackupToDrive).toHaveBeenCalledWith(NEWER.name)
+      expect(within(await remote()).getAllByRole('listitem')).toHaveLength(2)
+      expect(screen.queryByRole('button', { name: /^Send backup/ })).not.toBeInTheDocument()
+    })
+
+    it('says why a backup could not be sent', async () => {
+      const user = userEvent.setup()
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(UploadBackupToDrive).mockRejectedValue('google drive is full')
+      render(<BackupScreen />)
+
+      await user.click(
+        await screen.findByRole('button', { name: `Send backup ${NEWER.name} to Google Drive` }),
+      )
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Your Google Drive is full.')
+      expect(
+        screen.getByRole('button', { name: `Send backup ${NEWER.name} to Google Drive` }),
+      ).toBeEnabled()
+    })
+
+    it('keeps the local list working when Drive cannot be reached', async () => {
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListDriveBackups).mockRejectedValue('google drive could not be reached: no route')
+      render(<BackupScreen />)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Google Drive could not be reached. Check your connection and try again.',
+      )
+      expect(within(await local()).getAllByRole('listitem')).toHaveLength(2)
+      expect(screen.queryByText('No backups in Google Drive yet.')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    })
+
+    it('asks to reconnect when the access expired', async () => {
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListDriveBackups).mockRejectedValue('google drive access expired or was revoked')
+      render(<BackupScreen />)
+
+      expect(await screen.findByRole('button', { name: 'Reconnect' })).toBeEnabled()
+    })
+
+    it('shows a backup that was stored here although its upload failed', async () => {
+      const user = userEvent.setup()
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListBackups)
+        .mockResolvedValueOnce([] as never)
+        .mockResolvedValue([NEWER] as never)
+      vi.mocked(CreateBackup).mockRejectedValue(
+        'backup: stored on this computer but not uploaded: google drive could not be reached',
+      )
+      render(<BackupScreen />)
+      await screen.findByText('No backups yet.')
+      await screen.findByText('No backups in Google Drive yet.')
+
+      await user.click(screen.getByRole('button', { name: 'Create backup' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The backup was saved on this computer, but not in Google Drive. Google Drive could not be reached.',
+      )
+      expect(within(await local()).getAllByRole('listitem')).toHaveLength(1)
+    })
+
+    it('restores from Drive after confirmation, not from this computer', async () => {
+      const user = userEvent.setup()
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListDriveBackups).mockResolvedValue([NEWER] as never)
+      render(<BackupScreen />)
+
+      await user.click(
+        await screen.findByRole('button', {
+          name: `Restore backup ${NEWER.name} from Google Drive`,
+        }),
+      )
+      const dialog = await screen.findByRole('alertdialog')
+      expect(RestoreDriveBackup).not.toHaveBeenCalled()
+      await user.click(within(dialog).getByRole('button', { name: 'Yes, restore this backup' }))
+
+      expect(RestoreDriveBackup).toHaveBeenCalledWith(NEWER.name)
+      expect(RestoreBackup).not.toHaveBeenCalled()
+    })
+
+    it('moves a Drive backup to the trash and refreshes only that list', async () => {
+      const user = userEvent.setup()
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListDriveBackups)
+        .mockResolvedValueOnce([NEWER] as never)
+        .mockResolvedValue([] as never)
+      render(<BackupScreen />)
+
+      await user.click(
+        await screen.findByRole('button', {
+          name: `Delete backup ${NEWER.name} from Google Drive`,
+        }),
+      )
+      const dialog = await screen.findByRole('alertdialog')
+      expect(dialog).toHaveTextContent('moves the backup to the trash of your Google Drive')
+      await user.click(within(dialog).getByRole('button', { name: 'Yes, delete this backup' }))
+
+      expect(DeleteDriveBackup).toHaveBeenCalledWith(NEWER.name)
+      expect(DeleteBackup).not.toHaveBeenCalled()
+      expect(await screen.findByText('No backups in Google Drive yet.')).toBeInTheDocument()
+      expect(ListBackups).toHaveBeenCalledTimes(1)
+    })
   })
 })

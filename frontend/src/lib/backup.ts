@@ -54,9 +54,60 @@ export function isSafetyBackup(name: string): boolean {
   return name.endsWith('-pre-restore.zip')
 }
 
+// Only the Google Drive copy of a new backup failed.
+const NOT_UPLOADED = 'stored on this computer but not uploaded'
+
 const FALLBACK_MESSAGE = 'Something went wrong. Please try again.'
 
 const KNOWN_ERRORS: Array<[string, string]> = [
+  ['google drive is not connected', 'Google Drive is not connected.'],
+  [
+    'google drive access expired or was revoked',
+    'Google Drive access expired or was revoked. Reconnect to keep using it.',
+  ],
+  [
+    'google client id is invalid',
+    'That is not a Google client ID. It ends with .apps.googleusercontent.com.',
+  ],
+  [
+    'google rejected the client id or client secret',
+    'Google rejected the client ID or the client secret. Check both and try again.',
+  ],
+  [
+    'google drive access was not granted',
+    'Access was not granted. Allow it on the Google page to connect.',
+  ],
+  ['google login timed out', 'The Google login took too long. Try again.'],
+  ['a google login is already running', 'A Google login is already open in your browser.'],
+  [
+    'but the access could not be revoked',
+    'Google Drive was disconnected and its credentials were removed from this computer, but Google could not be told. Remove the access at myaccount.google.com/permissions.',
+  ],
+  [
+    'google drive folder name is invalid',
+    'Choose a folder name with up to 100 characters and no slash.',
+  ],
+  [
+    'google drive folder was not found',
+    'The Google Drive folder was deleted. Save the folder again to create it.',
+  ],
+  [
+    'google drive api is not enabled',
+    'Enable the Google Drive API in your Google Cloud project, wait a minute and save the folder again.',
+  ],
+  ['google drive is full', 'Your Google Drive is full.'],
+  [
+    'google drive copy does not match the original',
+    'The copy in Google Drive does not match the original, so it was not used. Try again.',
+  ],
+  [
+    'google drive could not be reached',
+    'Google Drive could not be reached. Check your connection and try again.',
+  ],
+  [
+    'the system keychain is not available',
+    'The system keychain is not available or is locked. Athena keeps Google credentials only there. Unlock it and try again.',
+  ],
   [
     'newer version of Athena',
     'This backup was made by a newer version of Athena. Update Athena to restore it.',
@@ -77,11 +128,28 @@ const KNOWN_ERRORS: Array<[string, string]> = [
   ],
 ]
 
+// Whether the user has to log in to Google again.
+export function needsDriveReconnect(err: unknown): boolean {
+  return rawMessage(err).includes('google drive access expired or was revoked')
+}
+
+// Whether the call ended because it was cancelled, which is not worth an error.
+export function isCancelled(err: unknown): boolean {
+  return rawMessage(err).includes('context canceled')
+}
+
+function rawMessage(err: unknown): string {
+  return err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+}
+
 // Wails rejects with the Go error's text, as a string or wrapped in an Error.
 // The texts match the errors of internal/domain/backup and
 // internal/application/backup.
 export function backupErrorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  const raw = rawMessage(err)
   const known = KNOWN_ERRORS.find(([fragment]) => raw.includes(fragment))
-  return known ? known[1] : FALLBACK_MESSAGE
+  const message = known ? known[1] : FALLBACK_MESSAGE
+  return raw.includes(NOT_UPLOADED)
+    ? `The backup was saved on this computer, but not in Google Drive. ${message}`
+    : message
 }

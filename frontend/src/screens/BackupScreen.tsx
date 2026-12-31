@@ -2,54 +2,89 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { BackupConfirmDialog } from '@/components/backup-confirm-dialog'
+import { BackupList } from '@/components/backup-list'
+import { GoogleDriveSection } from '@/components/google-drive-section'
 import {
   backupErrorMessage,
   createBackup,
   deleteBackup,
-  formatBackupDate,
-  formatBackupSize,
-  isSafetyBackup,
   listBackups,
+  needsDriveReconnect,
   restoreBackup,
   type BackupItem,
 } from '@/lib/backup'
+import {
+  deleteDriveBackup,
+  getDriveStatus,
+  listDriveBackups,
+  restoreDriveBackup,
+  uploadBackupToDrive,
+  type DriveStatus,
+} from '@/lib/drive'
 
-type Action = { kind: 'restore' | 'delete'; item: BackupItem }
+type Action = { kind: 'restore' | 'delete'; place: 'local' | 'drive'; item: BackupItem }
+
+// What is known about the Drive copy. items is null when the list could not be
+// loaded, or there is none because Drive is not connected.
+type DriveState = {
+  status: DriveStatus
+  items: BackupItem[] | null
+  error: string
+  needsReconnect: boolean
+}
 
 const RESTORE_DESCRIPTION =
   'This replaces your current study content, usage history and preferences with the ones in this backup. Athena first makes a safety backup of what you have now, and keeps your profile and OpenRouter key. The app reloads when it is done.'
-const DELETE_DESCRIPTION =
-  'This permanently deletes the backup file. Your current study content is not affected.'
+const DELETE_DESCRIPTIONS = {
+  local:
+    'This permanently deletes the backup file. Your current study content is not affected, nor is a copy in Google Drive.',
+  drive:
+    'This moves the backup to the trash of your Google Drive. Your current study content is not affected, nor is a copy on this computer.',
+}
+const RUN_ACTION = {
+  local: { restore: restoreBackup, delete: deleteBackup },
+  drive: { restore: restoreDriveBackup, delete: deleteDriveBackup },
+}
+
+async function loadDrive(): Promise<DriveState> {
+  const status = await getDriveStatus()
+  if (!status.connected) return { status, items: null, error: '', needsReconnect: false }
+  try {
+    return { status, items: await listDriveBackups(), error: '', needsReconnect: false }
+  } catch (err) {
+    return {
+      status,
+      items: null,
+      error: backupErrorMessage(err),
+      needsReconnect: needsDriveReconnect(err),
+    }
+  }
+}
 
 // Creates, lists, restores and deletes backups of the study content, the
-// usage history and the preferences. The profile and the OpenRouter key are
-// never part of a backup. See specs/phases/phase-01-desktop-mvp/17-backup.md.
+// usage history and the preferences, on this computer and in Google Drive. The
+// profile and the OpenRouter key are never part of a backup. See
+// specs/phases/phase-01-desktop-mvp/17-backup.md and 18-google-drive-backup.md.
 function BackupScreen() {
   const [items, setItems] = useState<BackupItem[] | null>(null)
+  const [drive, setDrive] = useState<DriveState | null>(null)
   const [error, setError] = useState('')
   const [isCreating, setIsCreating] = useState(false)
+  const [uploading, setUploading] = useState('')
   const [action, setAction] = useState<Action | null>(null)
   const [isActing, setIsActing] = useState(false)
   const [actionError, setActionError] = useState('')
 
   // Every listing takes a number; only the answer to the latest one is shown,
-  // so a slow earlier listing cannot overwrite a newer one.
+  // so a slow earlier listing cannot overwrite a newer one. The two places load
+  // on their own, so the local list works without a network.
   const latestListing = useRef(0)
+  const latestDrive = useRef(0)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback((): Promise<void> => {
     const listing = ++latestListing.current
-    try {
-      const listed = await listBackups()
-      if (listing === latestListing.current) setItems(listed)
-    } catch (err) {
-      if (listing === latestListing.current) setError(backupErrorMessage(err))
-    }
-  }, [])
-
-  useEffect(() => {
-    const listing = ++latestListing.current
-    // setState only runs inside the promise callbacks, after the effect returns.
-    listBackups().then(
+    // setState only runs inside the promise callbacks, after an effect returns.
+    return listBackups().then(
       (listed) => {
         if (listing === latestListing.current) setItems(listed)
       },
@@ -59,17 +94,47 @@ function BackupScreen() {
     )
   }, [])
 
+  const refreshDrive = useCallback((): Promise<void> => {
+    const loading = ++latestDrive.current
+    return loadDrive().then(
+      (loaded) => {
+        if (loading === latestDrive.current) setDrive(loaded)
+      },
+      (err: unknown) => {
+        if (loading === latestDrive.current) setError(backupErrorMessage(err))
+      },
+    )
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+    void refreshDrive()
+  }, [refresh, refreshDrive])
+
   async function handleCreate() {
     setError('')
     setIsCreating(true)
     try {
       await createBackup()
-      await refresh()
     } catch (err) {
       setError(backupErrorMessage(err))
-    } finally {
-      setIsCreating(false)
     }
+    // Also after a failure: the backup may be stored here and only miss in Drive.
+    await refresh()
+    setIsCreating(false)
+    if (drive?.status.connected) await refreshDrive()
+  }
+
+  async function handleUpload(item: BackupItem) {
+    setError('')
+    setUploading(item.name)
+    try {
+      await uploadBackupToDrive(item.name)
+    } catch (err) {
+      setError(backupErrorMessage(err))
+    }
+    await refreshDrive()
+    setUploading('')
   }
 
   function closeAction() {
@@ -82,20 +147,19 @@ function BackupScreen() {
     setActionError('')
     setIsActing(true)
     try {
+      await RUN_ACTION[action.place][action.kind](action.item.name)
       // After a restore the app reloads, so there is nothing to update here
       // — this component is about to be torn down.
-      if (action.kind === 'restore') {
-        await restoreBackup(action.item.name)
-        return
-      }
-      await deleteBackup(action.item.name)
+      if (action.kind === 'restore') return
       closeAction()
-      await refresh()
+      await (action.place === 'drive' ? refreshDrive() : refresh())
     } catch (err) {
       setActionError(backupErrorMessage(err))
     }
     setIsActing(false)
   }
+
+  const driveItems = drive?.items ?? null
 
   return (
     <div className="thin-scroll mx-auto flex w-full max-w-2xl flex-col gap-6 overflow-y-auto pr-2">
@@ -122,55 +186,66 @@ function BackupScreen() {
         </Alert>
       )}
 
-      {items !== null && items.length === 0 && (
-        <p className="text-sm text-muted-foreground">No backups yet.</p>
+      <section aria-label="On this computer" className="flex flex-col gap-2">
+        <h3 className="font-heading text-base font-semibold text-foreground">On this computer</h3>
+        {items !== null && items.length === 0 && (
+          <p className="text-sm text-muted-foreground">No backups yet.</p>
+        )}
+        {items !== null && items.length > 0 && (
+          <BackupList
+            label="Backups on this computer"
+            items={items}
+            onRestore={(item) => setAction({ kind: 'restore', place: 'local', item })}
+            onDelete={(item) => setAction({ kind: 'delete', place: 'local', item })}
+            extraAction={(item) =>
+              driveItems !== null &&
+              !driveItems.some((stored) => stored.name === item.name) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label={`Send backup ${item.name} to Google Drive`}
+                  disabled={uploading !== ''}
+                  onClick={() => void handleUpload(item)}
+                >
+                  {uploading === item.name ? 'Sending...' : 'Send to Drive'}
+                </Button>
+              )
+            }
+          />
+        )}
+      </section>
+
+      {drive && (
+        <GoogleDriveSection
+          status={drive.status}
+          needsReconnect={drive.needsReconnect}
+          onChanged={refreshDrive}
+        />
       )}
-      {items !== null && items.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {items.map((item) => (
-            <li
-              key={item.name}
-              className="flex items-center justify-between gap-3 rounded-md border border-border p-3"
-            >
-              <div className="flex flex-col gap-0.5 text-sm">
-                <span className="font-medium text-foreground">
-                  {formatBackupDate(item.createdAt)}
-                  {isSafetyBackup(item.name) && (
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                      Safety backup before a restore
-                    </span>
-                  )}
-                </span>
-                <span className="text-muted-foreground">{formatBackupSize(item.sizeBytes)}</span>
-                <span className="text-muted-foreground">Athena {item.appVersion}</span>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={`Restore backup ${item.name}`}
-                  onClick={() => setAction({ kind: 'restore', item })}
-                >
-                  Restore
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={`Delete backup ${item.name}`}
-                  onClick={() => setAction({ kind: 'delete', item })}
-                >
-                  Delete
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+      {drive?.error && (
+        <Alert variant="destructive">
+          <AlertDescription>{drive.error}</AlertDescription>
+        </Alert>
+      )}
+      {driveItems !== null && driveItems.length === 0 && (
+        <p className="text-sm text-muted-foreground">No backups in Google Drive yet.</p>
+      )}
+      {driveItems !== null && driveItems.length > 0 && (
+        <BackupList
+          label="Backups in Google Drive"
+          items={driveItems}
+          place=" from Google Drive"
+          onRestore={(item) => setAction({ kind: 'restore', place: 'drive', item })}
+          onDelete={(item) => setAction({ kind: 'delete', place: 'drive', item })}
+        />
       )}
 
       <BackupConfirmDialog
         open={action !== null}
         title={action?.kind === 'delete' ? 'Delete this backup?' : 'Restore this backup?'}
-        description={action?.kind === 'delete' ? DELETE_DESCRIPTION : RESTORE_DESCRIPTION}
+        description={
+          action?.kind === 'delete' ? DELETE_DESCRIPTIONS[action.place] : RESTORE_DESCRIPTION
+        }
         confirmLabel={
           action?.kind === 'delete' ? 'Yes, delete this backup' : 'Yes, restore this backup'
         }

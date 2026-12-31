@@ -232,6 +232,21 @@ Picking a file in the Sources panel does not import it right away: Athena reform
 
 The **Backup** section (left menu, above Profile) saves your study content, usage history and preferences to a file in `~/.athena/backups` and restores it later. A backup never includes your profile or your OpenRouter key, and restoring never changes them: the preferences are merged into your current config, which keeps your key. **Create backup** adds a zip to the list; **Restore** asks for confirmation, first saves a safety backup of what you have now, replaces the content and reloads the app; **Delete** removes a backup file. A backup made by a newer version of Athena is refused. Backups live on the same disk as your data, so copy them elsewhere to protect against losing the disk. See [17-backup.md](specs/phases/phase-01-desktop-mvp/17-backup.md).
 
+### Backups in Google Drive (optional, Linux)
+
+The same section can copy every new backup to a folder of your Google Drive and restore straight from there. A backup is always stored locally first, so a failed upload loses nothing: **Send to Drive** tries again. Deleting a copy in Drive moves it to the trash. Whoever has access to your Google account can read the backups, which are not encrypted.
+
+You need your own Google OAuth client, once:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Google Drive API**.
+2. Configure the OAuth consent screen as **External** with only the scope `https://www.googleapis.com/auth/drive.file`.
+3. Publish it (**In production**). While it is in *Testing*, Google expires the access every 7 days.
+4. Create an OAuth client of type **Desktop app** and type its client ID and client secret in **Backup → Google Drive**.
+
+Keep that project: Athena only sees the files created through it, so another computer needs a client of the same project to find your backups.
+
+The client and the Google access are kept only in the system keychain (GNOME Keyring or KWallet), never in `~/.athena` or in a backup; without a keychain this feature is unavailable. To see the entry, open *Passwords and Keys* (Seahorse), or run `secret-tool lookup service athena username google-drive`. **Disconnect**, and the factory reset, revoke the access and remove the entry; the backups in Drive stay. See [18-google-drive-backup.md](specs/phases/phase-01-desktop-mvp/18-google-drive-backup.md).
+
 The models are configurable in **Settings → Models**: one per feature (study chat, conversation summary, query enrichment, note formatting, Architecture Lab, Interactive Quiz, Mind Map) plus the embedding model, each with a "Reset to default". Choices are saved immediately and apply to the next call; a missing `models:` section in `config.yaml` keeps today's defaults.
 
 The **minimum passing score** for architecture challenges is set in **Settings → Challenges** (50 to 100, default 80, stored as `pass_score` in `config.yaml`). A challenge is passed only when both the diagram and your explanation reach it on their own, with every mandatory criterion at level 2 or higher; the value in force is frozen on each attempt when its diagram is evaluated, so changing it never affects attempts you already finished. See [06-completion-rules.md](specs/phases/phase-03-architecture-lab/06-completion-rules.md).
