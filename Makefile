@@ -1,7 +1,18 @@
-.PHONY: build dev test lint mutation-go mutation-frontend mock install-hooks
+.PHONY: build deb package-linux dev test lint mutation-go mutation-frontend mock install-hooks
 
 build:
 	wails build -tags webkit2_41
+
+NFPM_VERSION := v2.49.2
+
+# Packages the binary already in build/bin/ as a .deb (the release workflow
+# builds it first). VERSION defaults to 0.0.0-dev for local packages.
+deb:
+	VERSION=$${VERSION:-0.0.0-dev} go run github.com/goreleaser/nfpm/v2/cmd/nfpm@$(NFPM_VERSION) \
+		pkg --config build/linux/nfpm.yaml --packager deb --target build/bin/
+
+package-linux: build
+	$(MAKE) deb
 
 dev:
 	wails dev -tags webkit2_41
