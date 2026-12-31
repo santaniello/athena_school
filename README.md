@@ -102,7 +102,7 @@ To build the `.deb` yourself and try it on your machine (needs the [Build](#buil
    which athena                                        # /usr/bin/athena
    ```
 4. Open **Athena** from the applications menu (log out and back in if it does not show up yet) and check that your sessions and settings are there and that the dock shows the Athena icon.
-5. If it does not open, run `athena` in a terminal to see the error. `opening database: ... applying migration` means the packaged binary is older than your database: rebuild with `make package-linux` and install again.
+5. If it does not open, run `athena` in a terminal and read the full error before choosing a fix. `opening database: sqlite: applying migration: ...` is printed for any migration failure, so read what follows it. A missing column (`no column named ...`, `no such column ...`) usually means the packaged binary is older than your database, because a newer Athena already migrated it: rebuild with `make package-linux` and install again. Other causes, such as a damaged database, are not fixed by reinstalling: keep your `~/.athena.bak` copy and restore from it or from a backup in the **Backup** section.
 6. Uninstall and check your data was kept:
    ```bash
    sudo apt purge athena
