@@ -66,6 +66,51 @@ See [ADR-001](specs/decisions/ADR-001-hexagonal-architecture.md) for the full ra
 
 ## Getting Started
 
+### Installing on Linux (Debian, Ubuntu, Mint)
+
+Download `athena_<version>_amd64.deb` from the [latest release](https://github.com/santaniello/athena_school/releases) and install it with `apt`, which also pulls in the runtime libraries (`libgtk-3-0`, `libwebkit2gtk-4.1-0`) and the recommended `wmctrl`:
+
+```bash
+sudo apt install ./athena_<version>_amd64.deb
+```
+
+Athena then shows up in the applications menu, or runs as `athena`. To uninstall:
+
+```bash
+sudo apt remove athena   # or: sudo apt purge athena
+```
+
+Removing or purging the package deletes only the installed system files (`/usr/bin/athena`, the menu entry and the icon). Your data in `~/.athena/` — database, configuration with the OpenRouter key, backups and logs — is always kept; delete that folder yourself to erase it.
+
+#### Building and installing the package from source
+
+To build the `.deb` yourself and try it on your machine (needs the [Build](#build) prerequisites):
+
+1. Back up your data — the installed app uses your real `~/.athena/`:
+   ```bash
+   cp -a ~/.athena ~/.athena.bak
+   ```
+2. Build the app and package it:
+   ```bash
+   VERSION=0.0.1-test make package-linux   # creates build/bin/athena_0.0.1~test_amd64.deb
+   ```
+   A pre-release suffix becomes `~` in the package version (`0.0.1-test` → `0.0.1~test`), as Debian expects.
+3. Install it. Copy it to `/tmp` first: `apt` cannot read your home folder as its `_apt` user and would print a harmless `N: Download is performed unsandboxed as root` notice. The `./` or full path is required, otherwise `apt` searches the repositories:
+   ```bash
+   cp build/bin/athena_0.0.1~test_amd64.deb /tmp/
+   sudo apt install /tmp/athena_0.0.1~test_amd64.deb   # add --reinstall to replace the same version
+   which athena                                        # /usr/bin/athena
+   ```
+4. Open **Athena** from the applications menu (log out and back in if it does not show up yet) and check that your sessions and settings are there and that the dock shows the Athena icon.
+5. If it does not open, run `athena` in a terminal and read the full error before choosing a fix. `opening database: sqlite: applying migration: ...` is printed for any migration failure, so read what follows it. A missing column (`no column named ...`, `no such column ...`) usually means the packaged binary is older than your database, because a newer Athena already migrated it: rebuild with `make package-linux` and install again. Other causes, such as a damaged database, are not fixed by reinstalling: keep your `~/.athena.bak` copy and restore from it or from a backup in the **Backup** section.
+6. Uninstall and check your data was kept:
+   ```bash
+   sudo apt purge athena
+   which athena     # prints nothing
+   ls ~/.athena     # athena.db, config.yaml, backups... still there
+   ```
+7. Clean up: `rm -rf ~/.athena.bak build/bin/*.deb`.
+
 ### Prerequisites
 
 - [Go 1.22+](https://golang.org/dl/)
@@ -85,7 +130,11 @@ make dev             # start Wails dev server with hot reload
 
 ```bash
 make build           # produces binary in build/bin/
+make package-linux   # build, then package it as build/bin/athena_<version>_amd64.deb
+make deb             # package the binary already in build/bin/ (VERSION=1.2.3 make deb)
 ```
+
+The package is described by `build/linux/nfpm.yaml` and built with [nfpm](https://nfpm.goreleaser.com/) through `go run`, so nothing extra needs installing. `VERSION` defaults to `0.0.0-dev`. The package has no maintainer scripts, so it never touches `~/.athena/`.
 
 ### Test
 
@@ -168,7 +217,7 @@ Chat commands on any PR:
 
 ### Releases (`.github/workflows/release.yml`)
 
-Triggered only by pushing a tag matching `v*` — regular pushes and PRs never create a release. It builds `wails build` on `ubuntu-latest` and `windows-latest`, then publishes both binaries to a GitHub Release for that tag.
+Triggered only by pushing a tag matching `v*` — regular pushes and PRs never create a release. It builds `wails build` on `ubuntu-latest` and `windows-latest`, packages the Linux binary as a `.deb` (`make deb`, versioned from the tag without its `v`), then publishes everything to a GitHub Release for that tag.
 
 To cut a release:
 
@@ -177,7 +226,7 @@ git tag v0.1.0
 git push --tags
 ```
 
-This creates a GitHub Release with `athena` (Linux) and `athena.exe` (Windows) attached. macOS isn't in the build matrix yet — it needs an Apple Developer certificate for code signing, planned for a later phase.
+This creates a GitHub Release with `athena` and `athena_0.1.0_amd64.deb` (Linux) and `athena.exe` (Windows) attached. macOS isn't in the build matrix yet — it needs an Apple Developer certificate for code signing, planned for a later phase.
 
 ---
 
