@@ -85,7 +85,8 @@ backup is made first. Errors show inline and do not reload the app.
 ## Known risks
 
 - Backups live on the same disk as the data, so they do not protect against
-  losing the disk. Importing a file from elsewhere is out of scope; copying a
+  losing the disk; [18-google-drive-backup.md](18-google-drive-backup.md) adds
+  an optional copy in Google Drive. Importing a file from elsewhere is out of scope; copying a
   zip into `~/.athena/backups` works as a workaround.
 - A restore cancels what is running, such as a study stream or an import, and
   that operation reports an error (same as specs 13 and 16). This also happens
