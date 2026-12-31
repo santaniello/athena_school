@@ -271,7 +271,7 @@ All user data is stored on-device at rest:
 └── logs/              # Structured execution logs
 ```
 
-The auth server only manages accounts and licenses. Your notes and knowledge base never leave your machine. Text leaves the machine only to reach OpenRouter for a reply, an embedding, or reformatting a note you are about to import: your study conversation, the note's own text while a Review dialog is preparing it (before anything is saved — see below), and the passages of a document while it is being embedded. Knowledge is never generated from a conversation — the only knowledge is the documents you import into a study session.
+The auth server only manages accounts and licenses. Your notes and knowledge base are stored only on your machine, unless you turn on the optional [Google Drive backup](#backups-in-google-drive-optional-linux). Otherwise, your text leaves the machine only to reach OpenRouter for a reply, an embedding, or reformatting a note you are about to import: your study conversation, the note's own text while a Review dialog is preparing it (before anything is saved — see below), and the passages of a document while it is being embedded. Knowledge is never generated from a conversation — the only knowledge is the documents you import into a study session.
 
 Embeddings live only in `athena.db` (`knowledge_chunks.embedding`, a packed float32 BLOB) — there is no separate `~/.athena/vectors/` directory. On launch, Athena loads the current chunks into an in-process, pure-Go cosine-similarity index (`internal/infrastructure/vectorstore`) in the background, so the window renders immediately behind a "Loading knowledge index..." screen instead of blocking on it; SQLite stays the single source of truth, and the in-memory index is a disposable cache rebuilt from it on every launch (and on demand via **Retry**, from the warning banner, if the initial load fails or a chunk gets isolated). See [ADR-004](specs/decisions/ADR-004-local-vector-store.md).
 
@@ -289,7 +289,7 @@ You need your own Google OAuth client, once:
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Google Drive API**.
 2. Configure the OAuth consent screen as **External** with only the scope `https://www.googleapis.com/auth/drive.file`.
-3. Publish it (**In production**). While it is in *Testing*, Google expires the access every 7 days.
+3. Publish it (**In production**). While it is in *Testing*, Google expires the access every 7 days. If the publish button is blocked, complete the **Branding** page first: app name, support email, and the public URLs of a home page and of a privacy policy. [The page of this repository](https://github.com/santaniello/athena_school) and its [privacy policy](https://github.com/santaniello/athena_school/blob/develop/PRIVACY.md) describe what Athena does; if Google does not accept them, use pages of your own.
 4. Create an OAuth client of type **Desktop app** and type its client ID and client secret in **Backup → Google Drive**.
 
 Keep that project: Athena only sees the files created through it, so another computer needs a client of the same project to find your backups.
