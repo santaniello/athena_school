@@ -20,6 +20,10 @@ var sensitiveKeys = map[string]bool{
 
 var credentialPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`sk-or-[A-Za-z0-9_\-]+`),
+	// Google access tokens, refresh tokens and client secrets
+	regexp.MustCompile(`ya29\.[A-Za-z0-9._\-]+`),
+	regexp.MustCompile(`\b1//[A-Za-z0-9_\-]+`),
+	regexp.MustCompile(`GOCSPX-[A-Za-z0-9_\-]+`),
 	regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/\-]+=*`),
 }
 

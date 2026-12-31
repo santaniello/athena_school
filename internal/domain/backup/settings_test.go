@@ -53,3 +53,14 @@ func TestSettingsApplyTo_replacesThePreferencesAndKeepsTheCurrentKey(t *testing.
 		Logging:       config.Logging{Level: "info"},
 	}, result)
 }
+
+func TestSettings_ApplyTo_keepsTheCurrentGoogleDriveSettings(t *testing.T) {
+	// Given a config connected to Google Drive
+	drive := config.GoogleDrive{Connected: true, Enabled: true, FolderName: "Mine", FolderID: "f"}
+
+	// When applying the preferences of a backup made elsewhere
+	got := Settings{PassScore: 60}.ApplyTo(config.Config{GoogleDrive: drive})
+
+	// Then the connection stays as it was
+	assert.Equal(t, drive, got.GoogleDrive)
+}
