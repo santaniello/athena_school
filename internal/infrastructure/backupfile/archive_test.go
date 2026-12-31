@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"context"
 	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -396,6 +398,102 @@ func TestCreate_refusesADatabaseTooLargeToBeOpenedLater(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Len(t, entries, 1)
+		})
+	}
+}
+
+func TestRead_returnsTheBackupFileAsItIsStored(t *testing.T) {
+	// Given a stored backup
+	archive, dir := newTestArchive(t)
+	createdAt := time.Date(2026, 12, 15, 10, 20, 30, 0, time.UTC)
+	createTestBackup(t, archive, testName, createdAt, "database-bytes")
+	want, err := fs.ReadFile(os.DirFS(dir), testName)
+	require.NoError(t, err)
+
+	// When reading it
+	stored, err := archive.Read(testName)
+	require.NoError(t, err)
+	got, err := io.ReadAll(stored.Content)
+	require.NoError(t, err)
+	require.NoError(t, stored.Content.Close())
+
+	// Then its bytes and its description come back
+	assert.Equal(t, want, got)
+	assert.Equal(t, backup.Info{Name: testName, SizeBytes: int64(len(want)), Manifest: testManifest(createdAt)}, stored.Info)
+}
+
+func TestRead_refusesWhatIsNotAStoredBackup(t *testing.T) {
+	// Given no directory, then one with a file that is not a zip
+	archive, dir := newTestArchive(t)
+	_, missingDir := archive.Read(testName)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	_, missing := archive.Read(testName)
+	_, outside := archive.Read("../" + testName)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, testName), []byte("nope"), 0o600))
+	_, invalid := archive.Read(testName)
+
+	// Then each is refused
+	assert.ErrorIs(t, missingDir, backup.ErrNotFound)
+	assert.ErrorIs(t, missing, backup.ErrNotFound)
+	assert.ErrorIs(t, outside, backup.ErrNotFound)
+	assert.ErrorIs(t, invalid, backup.ErrInvalid)
+}
+
+func TestOpenFrom_unpacksADownloadAndCloseRemovesEverything(t *testing.T) {
+	// Given a backup that is somewhere else, and an archive without a directory
+	source, sourceDir := newTestArchive(t)
+	createTestBackup(t, source, testName, time.Now(), "database-bytes")
+	content, err := fs.ReadFile(os.DirFS(sourceDir), testName)
+	require.NoError(t, err)
+	archive, dir := newTestArchive(t)
+
+	// When opening the download
+	opened, err := archive.OpenFrom(context.Background(), func(_ context.Context, dst io.Writer) error {
+		_, err := dst.Write(content)
+		return err
+	})
+	require.NoError(t, err)
+
+	// Then its content is readable, and it never becomes a stored backup
+	database, err := os.ReadFile(opened.DBPath)
+	require.NoError(t, err)
+	assert.Equal(t, "database-bytes", string(database))
+	assert.Equal(t, testSettings(), opened.Settings)
+	infos, err := archive.List()
+	require.NoError(t, err)
+	assert.Empty(t, infos)
+	// and nothing is left once closed
+	require.NoError(t, opened.Close())
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func TestOpenFrom_leavesNothingWhenItFails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		err     error
+		want    error
+	}{
+		"the download fails": {"partial", assert.AnError, assert.AnError},
+		"it is not a backup": {"not a zip", nil, backup.ErrInvalid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a download that goes wrong
+			archive, dir := newTestArchive(t)
+
+			// When opening it
+			_, err := archive.OpenFrom(context.Background(), func(_ context.Context, dst io.Writer) error {
+				_, writeErr := io.WriteString(dst, tc.content)
+				assert.NoError(t, writeErr)
+				return tc.err
+			})
+
+			// Then the error is returned and no temporary file stays
+			require.ErrorIs(t, err, tc.want)
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
 		})
 	}
 }
