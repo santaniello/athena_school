@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 var t0 = time.Date(2026, 12, 3, 10, 30, 0, 0, time.Local)
@@ -504,11 +506,8 @@ func TestRedaction_masksGoogleCredentials(t *testing.T) {
 
 	// Then none is there
 	for _, bad := range []string{"ya29.", "a0Af", "0gAbc", "GOCSPX", "se_cr", `"k3"`, `"k4"`} {
-		if strings.Contains(s, bad) {
-			t.Errorf("leaked %q in %s", bad, s)
-		}
+		assert.NotContains(t, s, bad)
 	}
-	if !strings.Contains(s, "done") || !strings.Contains(s, "failed") {
-		t.Errorf("surrounding text altered: %s", s)
-	}
+	assert.Contains(t, s, "done")
+	assert.Contains(t, s, "failed")
 }
