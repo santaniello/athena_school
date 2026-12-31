@@ -293,10 +293,12 @@ func toProgressProofResults(proofs []domainprogress.DetailProof) []ProgressProof
 // back with canGenerate false. It is the only Progress call that uses the LLM, and only
 // when the user asks for it.
 func (a *App) GenerateProgressInsight(sessionID string) (ProgressInsightStateResult, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.progress == nil {
 		return ProgressInsightStateResult{}, errProgressUnavailable
 	}
-	return insightCard(a.progress.GenerateTopicInsight(a.ctx, sessionID))
+	return insightCard(a.progress.GenerateTopicInsight(ctx, sessionID))
 }
 
 // GetProgressFolderInsight returns the insight card of a folder (spec 5.5): the
@@ -318,10 +320,12 @@ func (a *App) GetProgressFolderInsight(folderID string) (ProgressInsightStateRes
 // no evidence is not an error: the card comes back with canGenerate false. Like
 // the topic's, it uses the LLM only when the user asks for it.
 func (a *App) GenerateProgressFolderInsight(folderID string) (ProgressInsightStateResult, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.progress == nil {
 		return ProgressInsightStateResult{}, errProgressUnavailable
 	}
-	return insightCard(a.progress.GenerateFolderInsight(a.ctx, folderID))
+	return insightCard(a.progress.GenerateFolderInsight(ctx, folderID))
 }
 
 // insightCard turns the result of generating an insight into the card.

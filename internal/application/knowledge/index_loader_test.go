@@ -1,8 +1,11 @@
 package knowledge
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -233,6 +236,58 @@ func TestRetry_fails_withNoPriorSnapshot_becomesFailed(t *testing.T) {
 	// Then it is still failed — there was never a snapshot to fall back to
 	assert.Equal(t, domainknowledge.IndexStateFailed, status.State)
 	assert.False(t, status.HasSnapshot)
+}
+
+func TestRebuild_publishesTheNewSnapshot(t *testing.T) {
+	// Given a loader
+	ctx := context.Background()
+	chunks := knowledgemocks.NewMockChunkRepository(t)
+	store := knowledgemocks.NewMockVectorStore(t)
+	loader := NewIndexLoader(chunks, store, domainllm.FixedEmbeddingModel(testEmbeddingModel))
+	restored := []domainknowledge.Chunk{testLoadChunk("c2")}
+	chunks.EXPECT().ListCurrent(ctx, testEmbeddingModel).RunAndReturn(
+		func(context.Context, string) (domainknowledge.ChunkLoadResult, error) {
+			assert.Equal(t, domainknowledge.IndexStatus{State: domainknowledge.IndexStateLoading}, loader.Status())
+			return domainknowledge.ChunkLoadResult{Chunks: restored}, nil
+		}).Once()
+	store.EXPECT().ReplaceAll(ctx, restored).Return(nil).Once()
+
+	// When rebuilding for a replaced database
+	status := loader.Rebuild(ctx)
+
+	// Then the new snapshot is ready and the reservation is free again
+	assert.Equal(t, domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady, HasSnapshot: true, Issues: status.Issues}, status)
+	assert.Equal(t, status, loader.Status())
+	require.NoError(t, loader.BeginMutation())
+}
+
+func TestRebuild_fails_discardsThePreviousSnapshot(t *testing.T) {
+	for name, clearErr := range map[string]error{"cleared": nil, "clearing fails too": assert.AnError} {
+		t.Run(name, func(t *testing.T) {
+			// Given an already-ready loader
+			ctx := context.Background()
+			chunks := knowledgemocks.NewMockChunkRepository(t)
+			store := knowledgemocks.NewMockVectorStore(t)
+			first := []domainknowledge.Chunk{testLoadChunk("c1")}
+			chunks.EXPECT().ListCurrent(ctx, testEmbeddingModel).Return(domainknowledge.ChunkLoadResult{Chunks: first}, nil).Once()
+			store.EXPECT().ReplaceAll(ctx, first).Return(nil).Once()
+			var logs bytes.Buffer
+			loader := NewIndexLoader(chunks, store, domainllm.FixedEmbeddingModel(testEmbeddingModel),
+				WithIndexLoaderLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+			loader.LoadInitial(ctx)
+
+			// When the rebuild for a replaced database fails
+			chunks.EXPECT().ListCurrent(ctx, testEmbeddingModel).Return(domainknowledge.ChunkLoadResult{}, errors.New("disk full")).Once()
+			store.EXPECT().ReplaceAll(ctx, []domainknowledge.Chunk(nil)).Return(clearErr).Once()
+			status := loader.Rebuild(ctx)
+
+			// Then the old content is no longer searchable nor reported as ready
+			assert.Equal(t, domainknowledge.IndexStateFailed, status.State)
+			assert.False(t, status.HasSnapshot)
+			assert.Equal(t, status, loader.Status())
+			assert.Equal(t, clearErr != nil, strings.Contains(logs.String(), "discarding the outdated index failed"))
+		})
+	}
 }
 
 func TestRetry_setsStateToLoading_whilePreservingHasSnapshot_duringTheReload(t *testing.T) {

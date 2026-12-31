@@ -235,6 +235,11 @@ const DOCUMENTATION: DocSection[] = [
           'Choose the model behind each AI feature, set the minimum passing score for challenges, change your key, or reset: Reset local data erases your sessions, folders and knowledge but keeps your key, profile and usage history, while Factory reset also erases the key, profile and usage history so Athena starts over (the dialog lists what each deletes and keeps before anything runs); it applies immediately.',
       },
       {
+        term: 'Backup',
+        description:
+          'Save your study content, usage history and preferences to a file and restore it later; your profile and OpenRouter key are never included, and a restore keeps them as they are.',
+      },
+      {
         term: 'Architecture Lab',
         description:
           'Challenges generated from your study sessions, with progress at a glance and a History of every finished attempt.',

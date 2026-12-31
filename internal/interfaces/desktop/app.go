@@ -24,17 +24,20 @@ import (
 
 // App is the Wails-bound struct exposed to the frontend.
 type App struct {
-	ctx            context.Context
-	onboarding     *onboarding.Service
-	profiles       domainprofile.Store
-	config         domainconfig.Store
-	study          *study.Service
-	folder         *folder.Service
-	knowledge      *applicationknowledge.Service
-	ingest         *applicationingest.Service
-	index          *applicationknowledge.IndexLoader
-	apiKeyUpdater  domainllm.APIKeyUpdater
-	reset          *applicationreset.Service
+	ctx           context.Context
+	onboarding    *onboarding.Service
+	profiles      domainprofile.Store
+	config        domainconfig.Store
+	study         *study.Service
+	folder        *folder.Service
+	knowledge     *applicationknowledge.Service
+	ingest        *applicationingest.Service
+	index         *applicationknowledge.IndexLoader
+	apiKeyUpdater domainllm.APIKeyUpdater
+	reset         *applicationreset.Service
+	backups       backupUseCases
+	// operations tracks the bindings that change local data; nil tracks nothing.
+	operations     operationGate
 	modelSettings  *settings.Service
 	exercise       *applicationexercise.AttemptService
 	generator      challengeGenerator
@@ -86,6 +89,10 @@ type App struct {
 	// a fake to observe that ResetLocalData triggers a reload without a
 	// real Wails runtime.
 	reloadApp func(ctx context.Context)
+	// showWarning defaults to a native wailsruntime.MessageDialog, which has
+	// the same real-runtime requirement as emit above, and returns once the
+	// user closes it. Tests override it with a fake.
+	showWarning func(ctx context.Context, title, message string) error
 	// logger is the module-scoped logger; nil logs nothing.
 	logger *slog.Logger
 }
@@ -126,6 +133,7 @@ func NewApp(
 		openFile:      wailsruntime.OpenFileDialog,
 		saveFile:      wailsruntime.SaveFileDialog,
 		reloadApp:     wailsruntime.WindowReloadApp,
+		showWarning:   showNativeWarning,
 	}
 	for _, option := range options {
 		option(app)

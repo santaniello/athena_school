@@ -27,6 +27,8 @@ export function ConfirmImport(arg1:string,arg2:string,arg3:string):Promise<void>
 
 export function ConfirmLinkImport(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function CreateBackup():Promise<void>;
+
 export function CreateFolder(arg1:string):Promise<desktop.FolderResult>;
 
 export function DeclineMindMapOffer(arg1:string):Promise<void>;
@@ -34,6 +36,8 @@ export function DeclineMindMapOffer(arg1:string):Promise<void>;
 export function DeclineOffer(arg1:string):Promise<void>;
 
 export function DeclineQuizOffer(arg1:string):Promise<void>;
+
+export function DeleteBackup(arg1:string):Promise<void>;
 
 export function DeleteCanonicalProblem(arg1:string):Promise<void>;
 
@@ -129,6 +133,8 @@ export function ListAttemptHistory(arg1:string):Promise<Array<desktop.AttemptHis
 
 export function ListAttempts(arg1:string):Promise<Array<desktop.AttemptDTO>>;
 
+export function ListBackups():Promise<Array<desktop.BackupItem>>;
+
 export function ListCanonicalHistory(arg1:string):Promise<Array<desktop.CanonicalHistoryItemDTO>>;
 
 export function ListCanonicalProblems():Promise<Array<desktop.CanonicalProblemDTO>>;
@@ -186,6 +192,8 @@ export function RequestHint(arg1:string,arg2:string):Promise<desktop.HintDTO>;
 export function RequestOpeningTurn(arg1:string,arg2:string):Promise<void>;
 
 export function ResetLocalData():Promise<void>;
+
+export function RestoreBackup(arg1:string):Promise<void>;
 
 export function ResumeStudySession(arg1:string):Promise<desktop.StudySessionHistoryResult>;
 

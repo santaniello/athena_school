@@ -54,6 +54,11 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   ListSessionMindMaps: vi.fn().mockResolvedValue([]),
   ListSessionQuizzes: vi.fn().mockResolvedValue([]),
   ListSessionExercises: vi.fn().mockResolvedValue([]),
+  // The Backup screen lists the stored backups on mount.
+  ListBackups: vi.fn().mockResolvedValue([]),
+  CreateBackup: vi.fn(),
+  RestoreBackup: vi.fn(),
+  DeleteBackup: vi.fn(),
   // The Settings screen's Minimum passing score section loads this on mount.
   GetPassScore: vi.fn().mockResolvedValue(80),
   SetPassScore: vi.fn(),
@@ -400,6 +405,7 @@ describe('AppShell', () => {
       'Flashcards',
       'Interview',
       'Documentation',
+      'Backup',
       'Profile',
       'Settings',
     ]) {
@@ -799,6 +805,20 @@ describe('AppShell', () => {
     // Then the OpenRouter key form appears and the profile form does not
     expect(screen.getByLabelText('OpenRouter key')).toBeInTheDocument()
     expect(screen.queryByLabelText('Assistant name')).not.toBeInTheDocument()
+  })
+
+  it('opens the real Backup screen, not the coming-soon panel, when Backup is selected', async () => {
+    // Given the app shell mounts
+    const user = userEvent.setup()
+    renderShell()
+    await screen.findByText(/Felipe\./)
+
+    // When selecting Backup
+    await user.click(screen.getByRole('button', { name: 'Backup' }))
+
+    // Then the Backup screen appears
+    expect(await screen.findByRole('button', { name: 'Create backup' })).toBeInTheDocument()
+    expect(screen.queryByText('Planned for Phase 1')).not.toBeInTheDocument()
   })
 
   it('lists Profile directly above Settings in the sidebar footer', async () => {

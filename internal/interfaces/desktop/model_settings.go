@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/santaniello/athena/internal/application/settings"
@@ -80,7 +81,12 @@ func (a *App) GetModelSettings() (ModelSettingsResult, error) {
 // previous model (they are kept and return if the user switches back), and
 // emits "knowledge-index:status" with the outcome.
 func (a *App) SaveModelSettings(input ModelChoices) (SaveModelSettingsResult, error) {
-	result, err := a.modelSettings.SaveModelSettings(a.ctx, input.toSettings())
+	ctx, done := a.beginOperation()
+	defer done()
+	if err := context.Cause(ctx); err != nil {
+		return SaveModelSettingsResult{}, err
+	}
+	result, err := a.modelSettings.SaveModelSettings(ctx, input.toSettings())
 	if err != nil {
 		return SaveModelSettingsResult{}, err
 	}
@@ -122,5 +128,10 @@ func (a *App) GetPassScore() (int, error) {
 // SetPassScore validates and saves the minimum passing score (50 to 100). An
 // out-of-range value is rejected and nothing is stored.
 func (a *App) SetPassScore(score int) error {
+	ctx, done := a.beginOperation()
+	defer done()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
 	return a.modelSettings.SetPassScore(score)
 }
