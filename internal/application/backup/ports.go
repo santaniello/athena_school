@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"io"
 
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 )
@@ -26,6 +27,14 @@ type IndexRebuilder interface {
 // the returned function is called. Implemented by opgate.Gate.
 type OperationSuspender interface {
 	SuspendOperations(ctx context.Context) (resume func(), err error)
+}
+
+// RemoteCopies uploads the new backups and downloads the remote ones.
+// Implemented by RemoteService.
+type RemoteCopies interface {
+	// UploadNew uploads the local backup called name when the copy is on.
+	UploadNew(ctx context.Context, name string) error
+	Download(ctx context.Context, name string, dst io.Writer) error
 }
 
 // SettingsApplier publishes the stored preferences (model choices) to the

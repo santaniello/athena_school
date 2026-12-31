@@ -21,6 +21,7 @@ type backupUseCases interface {
 	List() ([]domainbackup.Info, error)
 	Delete(name string) error
 	Restore(ctx context.Context, name string) error
+	RestoreRemote(ctx context.Context, name string) error
 }
 
 // operationGate tracks the operations that change local data. Implemented by
@@ -81,6 +82,10 @@ func (a *App) ListBackups() ([]BackupItem, error) {
 	if err != nil {
 		return nil, err
 	}
+	return backupItems(infos), nil
+}
+
+func backupItems(infos []domainbackup.Info) []BackupItem {
 	items := make([]BackupItem, 0, len(infos))
 	for _, info := range infos {
 		items = append(items, BackupItem{
@@ -90,11 +95,12 @@ func (a *App) ListBackups() ([]BackupItem, error) {
 			AppVersion: info.Manifest.AppVersion,
 		})
 	}
-	return items, nil
+	return items
 }
 
 // CreateBackup stores a backup of the study content, the usage history and
-// the preferences. It never includes the profile or the OpenRouter key.
+// the preferences, and copies it to Google Drive when that is on. It never
+// includes the profile or the OpenRouter key.
 func (a *App) CreateBackup() error {
 	if a.backups == nil {
 		return errBackupUnavailable
@@ -121,7 +127,12 @@ func (a *App) RestoreBackup(name string) error {
 	if a.backups == nil {
 		return errBackupUnavailable
 	}
-	err := a.backups.Restore(a.ctx, name)
+	return a.finishRestore(a.backups.Restore(a.ctx, name))
+}
+
+// finishRestore reloads the app unless the restore failed before replacing
+// anything.
+func (a *App) finishRestore(err error) error {
 	if err != nil && !errors.Is(err, applicationbackup.ErrSettingsNotRestored) {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/santaniello/athena/internal/application/oplog"
+	domainbackup "github.com/santaniello/athena/internal/domain/backup"
 	domainconfig "github.com/santaniello/athena/internal/domain/config"
 	"github.com/santaniello/athena/internal/domain/knowledge"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
@@ -47,6 +48,12 @@ type LiveLLM interface {
 	domainllm.APIKeyUpdater
 }
 
+// RemoteDisconnector removes the Google Drive credentials and settings.
+// Implemented by backup.RemoteService.
+type RemoteDisconnector interface {
+	Disconnect(ctx context.Context) error
+}
+
 // Service implements ResetLocalData and FactoryReset against a
 // domainreset.Resetter, a knowledge.VectorStore and its IndexGuard, a
 // domainprofile.Store, a domainconfig.Store and the live LLM client.
@@ -57,6 +64,7 @@ type Service struct {
 	profiles    domainprofile.Store
 	config      domainconfig.Store
 	llm         LiveLLM
+	remote      RemoteDisconnector
 	logger      *slog.Logger
 }
 
@@ -84,6 +92,12 @@ type Option func(*Service)
 // WithLogger injects the module-scoped logger. Without it the service logs nothing.
 func WithLogger(logger *slog.Logger) Option {
 	return func(s *Service) { s.logger = logger }
+}
+
+// WithRemoteBackups makes the factory reset also disconnect Google Drive. The
+// backups stored there are kept, like the local ones.
+func WithRemoteBackups(remote RemoteDisconnector) Option {
+	return func(s *Service) { s.remote = remote }
 }
 
 // ResetLocalData permanently deletes every study session, non-default
@@ -130,11 +144,31 @@ func (s *Service) FactoryReset(ctx context.Context) error {
 	if err := s.profiles.Delete(); err != nil {
 		return fmt.Errorf("%w: deleting the profile: %w", ErrRegistrationNotErased, err)
 	}
+	// A keychain that is locked must not keep the OpenRouter key in place, so
+	// its failure is only returned at the end.
+	remoteErr := s.disconnectRemote(ctx)
 	if err := s.clearOpenRouterKey(); err != nil {
-		return fmt.Errorf("%w: %w", ErrRegistrationNotErased, err)
+		return fmt.Errorf("%w: %w", ErrRegistrationNotErased, errors.Join(err, remoteErr))
 	}
 	s.llm.SetAPIKey("")
+	if remoteErr != nil {
+		return fmt.Errorf("%w: disconnecting google drive: %w", ErrRegistrationNotErased, remoteErr)
+	}
 	return nil
+}
+
+// disconnectRemote only logs an access that could not be revoked: nothing of
+// it is left on this computer.
+func (s *Service) disconnectRemote(ctx context.Context) error {
+	if s.remote == nil {
+		return nil
+	}
+	err := s.remote.Disconnect(ctx)
+	if errors.Is(err, domainbackup.ErrNotRevoked) {
+		oplog.Safe(s.logger).Warn("the google drive access could not be revoked", "operation", "factory_reset")
+		return nil
+	}
+	return err
 }
 
 func (s *Service) clearContent(ctx context.Context, scope domainreset.Scope, operation string) error {

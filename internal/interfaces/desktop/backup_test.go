@@ -18,12 +18,13 @@ import (
 
 // fakeBackupUseCases records the calls of the backup bindings.
 type fakeBackupUseCases struct {
-	infos      []domainbackup.Info
-	err        error
-	created    int
-	deleted    string
-	restored   string
-	restoreCtx context.Context
+	infos          []domainbackup.Info
+	err            error
+	created        int
+	deleted        string
+	restored       string
+	restoredRemote string
+	restoreCtx     context.Context
 }
 
 func (f *fakeBackupUseCases) Create(context.Context) error {
@@ -41,6 +42,11 @@ func (f *fakeBackupUseCases) Delete(name string) error {
 func (f *fakeBackupUseCases) Restore(ctx context.Context, name string) error {
 	f.restored = name
 	f.restoreCtx = ctx
+	return f.err
+}
+
+func (f *fakeBackupUseCases) RestoreRemote(_ context.Context, name string) error {
+	f.restoredRemote = name
 	return f.err
 }
 

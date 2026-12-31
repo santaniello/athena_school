@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/santaniello/athena/internal/application/reset"
 	resetappmocks "github.com/santaniello/athena/internal/application/reset/mocks"
+	domainbackup "github.com/santaniello/athena/internal/domain/backup"
 	domainconfig "github.com/santaniello/athena/internal/domain/config"
 	configmocks "github.com/santaniello/athena/internal/domain/config/mocks"
 	"github.com/santaniello/athena/internal/domain/knowledge"
@@ -305,4 +307,46 @@ func TestResetLocalData_deletesNothingWhileAnImportKeepsTheIndexReserved(t *test
 
 	// Then the error is surfaced and neither the storage nor the index is touched
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestFactoryReset_disconnectsTheRemoteBackups(t *testing.T) {
+	for name, tc := range map[string]struct {
+		result  error
+		want    error
+		warning bool
+	}{
+		"disconnected":               {nil, nil, false},
+		"not revoked at google":      {domainbackup.ErrNotRevoked, nil, true},
+		"credentials still in place": {assert.AnError, reset.ErrRegistrationNotErased, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a connected Google Drive
+			profiles := profilemocks.NewMockStore(t)
+			profiles.EXPECT().Delete().Return(nil).Once()
+			configStore := configmocks.NewMockStore(t)
+			var order []string
+			remote := resetappmocks.NewMockRemoteDisconnector(t)
+			remote.EXPECT().Disconnect(context.Background()).RunAndReturn(func(context.Context) error {
+				order = append(order, "disconnect")
+				return tc.result
+			}).Once()
+			configStore.EXPECT().Load().Return(domainconfig.Config{OpenRouterKey: "k"}, nil).Once()
+			configStore.EXPECT().Save(domainconfig.Config{}).RunAndReturn(func(domainconfig.Config) error {
+				order = append(order, "key")
+				return nil
+			}).Once()
+			var logged bytes.Buffer
+			service := reset.NewService(newFactoryResetter(t), emptyVectorStore(t), freeIndex(t, nil), profiles, configStore, suspendingLLM(t, &order),
+				reset.WithRemoteBackups(remote), reset.WithLogger(slog.New(slog.NewTextHandler(&logged, nil))))
+
+			// When running the factory reset
+			err := service.FactoryReset(context.Background())
+
+			// Then the key is erased in every case, and only credentials left
+			// behind make it incomplete
+			assert.ErrorIs(t, err, tc.want)
+			assert.Equal(t, []string{"suspend", "disconnect", "key", "live key", "resume"}, order)
+			assert.Equal(t, tc.warning, strings.Contains(logged.String(), "could not be revoked"))
+		})
+	}
 }

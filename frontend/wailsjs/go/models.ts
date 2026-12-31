@@ -698,6 +698,38 @@ export namespace desktop {
 	    }
 	}
 	
+	export class DriveConnectInput {
+	    clientId: string;
+	    clientSecret: string;
+	    folderName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriveConnectInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.clientId = source["clientId"];
+	        this.clientSecret = source["clientSecret"];
+	        this.folderName = source["folderName"];
+	    }
+	}
+	export class DriveStatus {
+	    connected: boolean;
+	    enabled: boolean;
+	    folderName: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DriveStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.connected = source["connected"];
+	        this.enabled = source["enabled"];
+	        this.folderName = source["folderName"];
+	    }
+	}
 	
 	
 	export class ExerciseOfferDTO {
