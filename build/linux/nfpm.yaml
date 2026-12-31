@@ -1,0 +1,38 @@
+# Debian package for Athena, built by `make deb` (see the Makefile).
+# VERSION comes from the environment: the release workflow passes the tag
+# without its leading "v". The package installs system files only — it has
+# no maintainer scripts, so removing or purging it never touches ~/.athena.
+name: athena
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: education
+priority: optional
+maintainer: Felipe Santaniello
+description: |
+  Athena study assistant.
+  Desktop app with an AI tutor, quizzes, mind maps and architecture labs.
+homepage: https://github.com/santaniello/athena_school
+license: BUSL-1.1
+
+depends:
+  - libgtk-3-0t64 | libgtk-3-0
+  - libwebkit2gtk-4.1-0
+
+recommends:
+  # Brings the window to the foreground on GNOME/Cinnamon (activateLinuxWindow in main.go).
+  - wmctrl
+
+contents:
+  - src: build/bin/athena
+    dst: /usr/bin/athena
+    file_info:
+      mode: 0755
+  - src: build/linux/athena.desktop
+    dst: /usr/share/applications/athena.desktop
+    file_info:
+      mode: 0644
+  - src: build/appicon.png
+    dst: /usr/share/pixmaps/athena.png
+    file_info:
+      mode: 0644
