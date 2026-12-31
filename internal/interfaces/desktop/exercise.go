@@ -421,10 +421,12 @@ func toAttemptDTO(view applicationexercise.AttemptView) AttemptDTO {
 // unless discardInProgress is true, which replaces the running one. See
 // specs/phases/phase-03-architecture-lab/04-exercise-service.md.
 func (a *App) StartAttempt(challengeID, sessionID string, discardInProgress bool) (AttemptDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if strings.TrimSpace(challengeID) == "" {
 		return AttemptDTO{}, invalidInput("challenge id is required")
 	}
-	view, err := a.exercise.StartAttempt(a.ctx, applicationexercise.StartInput{
+	view, err := a.exercise.StartAttempt(ctx, applicationexercise.StartInput{
 		ChallengeID:       challengeID,
 		SessionID:         strings.TrimSpace(sessionID),
 		DiscardInProgress: discardInProgress,
@@ -439,10 +441,12 @@ func (a *App) StartAttempt(challengeID, sessionID string, discardInProgress bool
 // its own clock; a submission far past the deadline fails with
 // submission_too_late and the attempt is discarded.
 func (a *App) SubmitAttempt(attemptID, contentType, content string) (AttemptDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if strings.TrimSpace(attemptID) == "" {
 		return AttemptDTO{}, invalidInput("attempt id is required")
 	}
-	view, err := a.exercise.SubmitAttempt(a.ctx, attemptID, contentType, content)
+	view, err := a.exercise.SubmitAttempt(ctx, attemptID, contentType, content)
 	if err != nil {
 		return AttemptDTO{}, a.exerciseError(err)
 	}
@@ -451,10 +455,12 @@ func (a *App) SubmitAttempt(attemptID, contentType, content string) (AttemptDTO,
 
 // DiscardAttempt deletes an unfinished attempt when the user leaves the lab.
 func (a *App) DiscardAttempt(attemptID string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	if strings.TrimSpace(attemptID) == "" {
 		return invalidInput("attempt id is required")
 	}
-	if err := a.exercise.DiscardAttempt(a.ctx, attemptID); err != nil {
+	if err := a.exercise.DiscardAttempt(ctx, attemptID); err != nil {
 		return a.exerciseError(err)
 	}
 	return nil
@@ -523,6 +529,8 @@ type ChallengeSummaryDTO struct {
 // specs/phases/phase-03-architecture-lab/06-01-challenge-generation.md and
 // 18-practice-challenges.md.
 func (a *App) GenerateChallenge(sessionID, difficulty, practiceGoal string) (ChallengeSummaryDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return ChallengeSummaryDTO{}, invalidInput("session id is required")
@@ -531,7 +539,7 @@ func (a *App) GenerateChallenge(sessionID, difficulty, practiceGoal string) (Cha
 	if err != nil {
 		return ChallengeSummaryDTO{}, err
 	}
-	ctx, release, ok := a.challengeGeneration.begin(a.ctx)
+	ctx, release, ok := a.challengeGeneration.begin(ctx)
 	if !ok {
 		return ChallengeSummaryDTO{}, &ExerciseError{Code: exerciseCodeGenerationInProgress, Message: "a challenge is already being generated"}
 	}
@@ -561,6 +569,8 @@ func toChallengeSummaryDTO(challenge domainexercise.Challenge) ChallengeSummaryD
 // practice generation. A failure stores nothing and may be retried. See
 // specs/phases/phase-07-improve-arch-lab/03-canonical-interviews.md.
 func (a *App) GenerateCanonicalChallenge(problemID, difficulty string) (ChallengeSummaryDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	problemID = strings.TrimSpace(problemID)
 	if problemID == "" {
 		return ChallengeSummaryDTO{}, invalidInput("problem id is required")
@@ -569,7 +579,7 @@ func (a *App) GenerateCanonicalChallenge(problemID, difficulty string) (Challeng
 	if domainexercise.DefaultTimeLimit(level) == 0 {
 		return ChallengeSummaryDTO{}, invalidInput("difficulty must be BEGINNER, INTERMEDIATE or ADVANCED")
 	}
-	ctx, release, ok := a.challengeGeneration.beginFor(a.ctx, problemID)
+	ctx, release, ok := a.challengeGeneration.beginFor(ctx, problemID)
 	if !ok {
 		return ChallengeSummaryDTO{}, &ExerciseError{Code: exerciseCodeGenerationInProgress, Message: "a challenge is already being generated"}
 	}
@@ -767,11 +777,13 @@ func toHintDTO(hint domainexercise.Hint) HintDTO {
 // current board. A failure spends nothing and can be repeated. See
 // specs/phases/phase-03-architecture-lab/10-01-tutor-hints.md.
 func (a *App) RequestHint(attemptID, boardXML string) (HintDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	attemptID = strings.TrimSpace(attemptID)
 	if attemptID == "" {
 		return HintDTO{}, invalidInput("attempt id is required")
 	}
-	hint, err := a.hints.RequestHint(a.ctx, attemptID, boardXML)
+	hint, err := a.hints.RequestHint(ctx, attemptID, boardXML)
 	if err != nil {
 		return HintDTO{}, a.exerciseError(err)
 	}
@@ -876,15 +888,17 @@ func (a *App) GetEvaluation(attemptID string) (EvaluationDTO, error) {
 func (a *App) evaluationOf(
 	attemptID string, load func(context.Context, string) (domainexercise.Evaluation, error),
 ) (EvaluationDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	attemptID = strings.TrimSpace(attemptID)
 	if attemptID == "" {
 		return EvaluationDTO{}, invalidInput("attempt id is required")
 	}
-	evaluation, err := load(a.ctx, attemptID)
+	evaluation, err := load(ctx, attemptID)
 	if err != nil {
 		return EvaluationDTO{}, a.exerciseError(err)
 	}
-	criteria, err := a.evaluations.Criteria(a.ctx, attemptID)
+	criteria, err := a.evaluations.Criteria(ctx, attemptID)
 	if err != nil {
 		return EvaluationDTO{}, a.exerciseError(err)
 	}
@@ -981,15 +995,17 @@ func toOutcomeDTO(outcome applicationexercise.DefenseOutcome) OutcomeDTO {
 // again. After the last answer it fails with defense_not_active. See
 // specs/phases/phase-03-architecture-lab/12-architecture-defense.md.
 func (a *App) NextDefenseQuestion(attemptID string) (DefenseQuestionDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	attemptID = strings.TrimSpace(attemptID)
 	if attemptID == "" {
 		return DefenseQuestionDTO{}, invalidInput("attempt id is required")
 	}
-	turn, err := a.defense.NextQuestion(a.ctx, attemptID)
+	turn, err := a.defense.NextQuestion(ctx, attemptID)
 	if err != nil {
 		return DefenseQuestionDTO{}, a.exerciseError(err)
 	}
-	view, err := a.defense.GetDefense(a.ctx, attemptID)
+	view, err := a.defense.GetDefense(ctx, attemptID)
 	if err != nil {
 		return DefenseQuestionDTO{}, a.exerciseError(err)
 	}
@@ -999,11 +1015,13 @@ func (a *App) NextDefenseQuestion(attemptID string) (DefenseQuestionDTO, error) 
 // AnswerDefenseQuestion stores the answer to the question that is waiting and
 // returns the defense, complete once the last answer is in.
 func (a *App) AnswerDefenseQuestion(attemptID, answer string) (DefenseDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	attemptID = strings.TrimSpace(attemptID)
 	if attemptID == "" {
 		return DefenseDTO{}, invalidInput("attempt id is required")
 	}
-	view, err := a.defense.Answer(a.ctx, attemptID, answer)
+	view, err := a.defense.Answer(ctx, attemptID, answer)
 	if err != nil {
 		return DefenseDTO{}, a.exerciseError(err)
 	}
@@ -1014,14 +1032,16 @@ func (a *App) AnswerDefenseQuestion(attemptID, answer string) (DefenseDTO, error
 // and returns its outcome. A failure leaves the attempt defending and can be
 // retried by calling it again.
 func (a *App) EvaluateDefense(attemptID string) (OutcomeDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	attemptID = strings.TrimSpace(attemptID)
 	if attemptID == "" {
 		return OutcomeDTO{}, invalidInput("attempt id is required")
 	}
-	if _, err := a.defense.Evaluate(a.ctx, attemptID); err != nil {
+	if _, err := a.defense.Evaluate(ctx, attemptID); err != nil {
 		return OutcomeDTO{}, a.exerciseError(err)
 	}
-	outcome, err := a.defense.Outcome(a.ctx, attemptID)
+	outcome, err := a.defense.Outcome(ctx, attemptID)
 	if err != nil {
 		return OutcomeDTO{}, a.exerciseError(err)
 	}
@@ -1228,6 +1248,8 @@ func (a *App) GetPendingOffer(sessionID string) (*ExerciseOfferDTO, error) {
 // the user wrote, links it to the offer's session and returns it. On failure
 // the offer stays pending.
 func (a *App) AcceptOffer(offerID, difficulty, practiceGoal string) (SessionExerciseDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	offerID = strings.TrimSpace(offerID)
 	if offerID == "" {
 		return SessionExerciseDTO{}, invalidInput("offer id is required")
@@ -1236,7 +1258,7 @@ func (a *App) AcceptOffer(offerID, difficulty, practiceGoal string) (SessionExer
 	if err != nil {
 		return SessionExerciseDTO{}, err
 	}
-	ctx, release, ok := a.challengeGeneration.begin(a.ctx)
+	ctx, release, ok := a.challengeGeneration.begin(ctx)
 	if !ok {
 		return SessionExerciseDTO{}, &ExerciseError{Code: exerciseCodeGenerationInProgress, Message: "a challenge is already being generated"}
 	}
@@ -1292,11 +1314,13 @@ func parseChallengeSpec(difficulty, practiceGoal string, allowBlankDifficulty bo
 
 // DeclineOffer removes the offer. Nothing is created.
 func (a *App) DeclineOffer(offerID string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	offerID = strings.TrimSpace(offerID)
 	if offerID == "" {
 		return invalidInput("offer id is required")
 	}
-	if err := a.offers.Decline(a.ctx, offerID); err != nil {
+	if err := a.offers.Decline(ctx, offerID); err != nil {
 		return a.exerciseError(err)
 	}
 	return nil
@@ -1393,10 +1417,12 @@ type ProblemDraftDTO struct {
 // with the challenge generation. See
 // specs/phases/phase-07-improve-arch-lab/05-assisted-problem-registration.md.
 func (a *App) DraftCanonicalProblem(name, referenceURL string) (ProblemDraftDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if strings.TrimSpace(name) == "" {
 		return ProblemDraftDTO{}, invalidInput("problem name is required")
 	}
-	ctx, release, ok := a.challengeGeneration.begin(a.ctx)
+	ctx, release, ok := a.challengeGeneration.begin(ctx)
 	if !ok {
 		return ProblemDraftDTO{}, &ExerciseError{Code: exerciseCodeGenerationInProgress, Message: "a challenge is already being generated"}
 	}
@@ -1429,7 +1455,9 @@ type DeletionImpactDTO struct {
 // already used as canonical_problem_name_taken. See
 // specs/phases/phase-07-improve-arch-lab/04-registered-canonical-problems.md.
 func (a *App) RegisterCanonicalProblem(input RegisterCanonicalProblemInputDTO) (CanonicalProblemRefDTO, error) {
-	problem, err := a.problems.Register(a.ctx, applicationexercise.RegisterCanonicalProblemInput{
+	ctx, done := a.beginOperation()
+	defer done()
+	problem, err := a.problems.Register(ctx, applicationexercise.RegisterCanonicalProblemInput{
 		Name:    domainexercise.LocalizedName{EN: input.NameEN, PT: input.NamePT},
 		Summary: domainexercise.LocalizedName{EN: input.SummaryEN, PT: input.SummaryPT},
 		Level:   domainexercise.Difficulty(strings.TrimSpace(input.Level)),
@@ -1464,6 +1492,8 @@ func (a *App) CanonicalProblemDeletionImpact(id string) (DeletionImpactDTO, erro
 // attempts. It cannot be undone, and it is refused while a challenge of the
 // problem is being generated.
 func (a *App) DeleteCanonicalProblem(id string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return invalidInput("problem id is required")
@@ -1471,7 +1501,7 @@ func (a *App) DeleteCanonicalProblem(id string) error {
 	if a.challengeGeneration.busyWith(id) {
 		return &ExerciseError{Code: exerciseCodeProblemGenerating, Message: "a challenge of this problem is being generated"}
 	}
-	if err := a.problems.Delete(a.ctx, id); err != nil {
+	if err := a.problems.Delete(ctx, id); err != nil {
 		return a.exerciseError(err)
 	}
 	return nil
@@ -1538,7 +1568,9 @@ func (a *App) ImportCanonicalProblems() (ImportReportDTO, error) {
 	if err != nil {
 		return ImportReportDTO{}, a.exerciseError(err)
 	}
-	report, err := a.problems.Import(a.ctx, data)
+	ctx, done := a.beginOperation()
+	defer done()
+	report, err := a.problems.Import(ctx, data)
 	if err != nil {
 		return ImportReportDTO{}, a.exerciseError(err)
 	}

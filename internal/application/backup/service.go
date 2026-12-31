@@ -27,7 +27,7 @@ import (
 var ErrSettingsNotRestored = errors.New("backup: the content was restored but the preferences were not")
 
 // waitTimeout bounds each wait a restore does before replacing anything: for
-// the running LLM calls to return once cancelled, and for a running import to
+// the running operations and LLM calls to return once cancelled, and for a running import to
 // leave the knowledge index. Past it the restore gives up and replaces
 // nothing.
 const waitTimeout = 30 * time.Second
@@ -39,7 +39,8 @@ type Ports struct {
 	Restorer    domainbackup.Restorer
 	Config      domainconfig.Store
 	Index       IndexGuard
-	Reloader    IndexReloader
+	Rebuilder   IndexRebuilder
+	Operations  OperationSuspender
 	LLM         domainllm.CallSuspender
 	Settings    SettingsApplier
 }
@@ -126,8 +127,9 @@ func (s *Service) Delete(name string) error {
 // are never read from the backup nor overwritten.
 //
 // Before anything is replaced it refuses a backup of a newer schema, stops
-// the running AI calls (so none records usage into the database being
-// replaced), waits for a running import to leave the knowledge index and
+// the operations that change local data and waits for their last write (so
+// none writes into the restored database, and none is lost between the safety
+// backup and the replacement), stops the running AI calls, waits for a running import to leave the knowledge index and
 // stores a safety backup of the current state; if any of those fails nothing
 // is replaced. The database is then restored all or nothing, the preferences
 // are merged into the current config and the vector index is rebuilt.
@@ -142,6 +144,14 @@ func (s *Service) Restore(ctx context.Context, name string) error {
 		return err
 	}
 
+	operationsCtx, cancelOperations := context.WithTimeout(ctx, waitTimeout)
+	resumeOperations, err := s.ports.Operations.SuspendOperations(operationsCtx)
+	cancelOperations()
+	if err != nil {
+		return fmt.Errorf("backup: stopping the running operations: %w", err)
+	}
+	defer resumeOperations()
+
 	suspendCtx, cancel := context.WithTimeout(ctx, waitTimeout)
 	resume, err := s.ports.LLM.SuspendCalls(suspendCtx)
 	cancel()
@@ -152,7 +162,7 @@ func (s *Service) Restore(ctx context.Context, name string) error {
 
 	err = s.replaceContent(ctx, opened)
 	if err == nil || errors.Is(err, ErrSettingsNotRestored) {
-		s.reloadIndex(ctx)
+		s.rebuildIndex(ctx)
 	}
 	return err
 }
@@ -201,12 +211,12 @@ func (s *Service) restoreSettings(settings domainbackup.Settings) error {
 	return nil
 }
 
-// reloadIndex rebuilds the vector index from the restored database. A failure
-// is only logged: the database is already replaced, and the index screen
-// offers a retry.
-func (s *Service) reloadIndex(ctx context.Context) {
-	status := s.ports.Reloader.Retry(ctx)
-	if status.State == domainknowledge.IndexStateFailed || status.LastError != "" {
-		oplog.Safe(s.logger).Warn("reloading the knowledge index failed", "operation", "restore_backup", "error", status.LastError)
+// rebuildIndex builds the vector index of the restored database. A failure is
+// only logged: the database is already replaced, the old index is discarded,
+// and the index screen offers a retry.
+func (s *Service) rebuildIndex(ctx context.Context) {
+	status := s.ports.Rebuilder.Rebuild(ctx)
+	if status.State == domainknowledge.IndexStateFailed {
+		oplog.Safe(s.logger).Warn("rebuilding the knowledge index failed", "operation", "restore_backup", "error", status.LastError)
 	}
 }

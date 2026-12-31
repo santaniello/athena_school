@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+
 	applicationbackup "github.com/santaniello/athena/internal/application/backup"
 	domainbackup "github.com/santaniello/athena/internal/domain/backup"
 )
@@ -19,6 +21,40 @@ type backupUseCases interface {
 	List() ([]domainbackup.Info, error)
 	Delete(name string) error
 	Restore(ctx context.Context, name string) error
+}
+
+// operationGate tracks the operations that change local data. Implemented by
+// opgate.Gate.
+type operationGate interface {
+	Begin(parent context.Context) (ctx context.Context, done func())
+}
+
+// WithOperationGate makes the bindings that change local data run through the
+// gate a restore suspends.
+func WithOperationGate(gate operationGate) Option {
+	return func(a *App) { a.operations = gate }
+}
+
+// beginOperation registers a binding that changes local data. It returns the
+// context the use case must run under, already cancelled while a backup is
+// being restored, and the function to defer until its last write is done.
+// Every new binding that writes to the database or the config must call it, or
+// a restore could lose its write or let it land on the restored data.
+func (a *App) beginOperation() (context.Context, func()) {
+	if a.operations == nil {
+		return a.ctx, func() {}
+	}
+	return a.operations.Begin(a.ctx)
+}
+
+// preferencesNotRestoredMessage tells the user about a partial restore.
+const preferencesNotRestoredMessage = "Your study content and usage history were restored, but your preferences (models, passing score and logging) could not be saved and stay as they were. You can review them in Settings."
+
+func showNativeWarning(ctx context.Context, title, message string) error {
+	_, err := wailsruntime.MessageDialog(ctx, wailsruntime.MessageDialogOptions{
+		Type: wailsruntime.WarningDialog, Title: title, Message: message,
+	})
+	return err
 }
 
 // WithBackupService wires the Backup section.
@@ -79,7 +115,8 @@ func (a *App) DeleteBackup(name string) error {
 // and the OpenRouter key stay as they are. A failure before anything is
 // replaced returns without reloading. Once the content is replaced the app
 // always reloads, so the UI never shows replaced data: a failure to store the
-// preferences after that is logged and they can be fixed in Settings.
+// preferences after that is logged and shown to the user in a native dialog,
+// which a reload cannot discard, and they can be fixed in Settings.
 func (a *App) RestoreBackup(name string) error {
 	if a.backups == nil {
 		return errBackupUnavailable
@@ -90,6 +127,9 @@ func (a *App) RestoreBackup(name string) error {
 	}
 	if err != nil {
 		a.events().Error("restore left the preferences unchanged", "error", err)
+		if err := a.showWarning(a.ctx, "Backup partially restored", preferencesNotRestoredMessage); err != nil {
+			a.events().Error("showing the partial restore warning failed", "error", err)
+		}
 	}
 	a.reloadApp(a.ctx)
 	return nil

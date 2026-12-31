@@ -14,10 +14,18 @@ type IndexGuard interface {
 	EndMutation()
 }
 
-// IndexReloader rebuilds the in-memory vector index from the database.
+// IndexRebuilder builds the in-memory vector index of the restored database
+// and never keeps the one of the replaced database, not even on failure.
 // Implemented by knowledge.IndexLoader.
-type IndexReloader interface {
-	Retry(ctx context.Context) domainknowledge.IndexStatus
+type IndexRebuilder interface {
+	Rebuild(ctx context.Context) domainknowledge.IndexStatus
+}
+
+// OperationSuspender cancels the running operations that change local data,
+// waits until their last write is done and keeps new ones from working until
+// the returned function is called. Implemented by opgate.Gate.
+type OperationSuspender interface {
+	SuspendOperations(ctx context.Context) (resume func(), err error)
 }
 
 // SettingsApplier publishes the stored preferences (model choices) to the

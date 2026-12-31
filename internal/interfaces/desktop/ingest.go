@@ -118,6 +118,8 @@ func (a *App) PickNotesFile() (string, error) {
 // os.Root — only its parent directory is, so the application service still
 // never touches OS paths directly.
 func (a *App) ImportFile(sessionID, selectedPath string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	absolutePath, err := filepath.Abs(filepath.Clean(selectedPath))
 	if err != nil {
 		a.emit(a.ctx, eventIngestError, err.Error())
@@ -137,7 +139,7 @@ func (a *App) ImportFile(sessionID, selectedPath string) error {
 	}()
 
 	summary, err := a.ingest.ImportFile(
-		a.ctx,
+		ctx,
 		sessionID,
 		root.FS(),
 		filepath.ToSlash(dir),
@@ -250,6 +252,8 @@ func toImportPreviewResult(p ingest.ImportPreview) ImportPreviewResult {
 // "ingest:formatting-progress" while formatting is in flight (spec 2.20.1),
 // a distinct event FormattingNoteDialog alone subscribes to.
 func (a *App) PreviewImport(sessionID, selectedPath string) (ImportPreviewResult, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	absolutePath, err := filepath.Abs(filepath.Clean(selectedPath))
 	if err != nil {
 		return ImportPreviewResult{}, err
@@ -267,7 +271,7 @@ func (a *App) PreviewImport(sessionID, selectedPath string) (ImportPreviewResult
 	}()
 
 	preview, err := a.ingest.PreviewImport(
-		a.ctx, sessionID, root.FS(), filepath.ToSlash(dir), filepath.Base(absolutePath),
+		ctx, sessionID, root.FS(), filepath.ToSlash(dir), filepath.Base(absolutePath),
 		func(p ingest.Progress) error {
 			a.emit(a.ctx, eventIngestFormattingProgress, toIngestProgressResult(p))
 			return nil
@@ -285,6 +289,8 @@ func (a *App) PreviewImport(sessionID, selectedPath string) (ImportPreviewResult
 // same "ingest:progress"/"ingest:done"/"ingest:error" events ImportFile
 // emits, so IngestProgressDialog needs no new event wiring.
 func (a *App) ConfirmImport(sessionID, selectedPath, approvedContent string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	absolutePath, err := filepath.Abs(filepath.Clean(selectedPath))
 	if err != nil {
 		a.emit(a.ctx, eventIngestError, err.Error())
@@ -304,7 +310,7 @@ func (a *App) ConfirmImport(sessionID, selectedPath, approvedContent string) err
 	}()
 
 	summary, err := a.ingest.ConfirmImport(
-		a.ctx, sessionID, root.FS(), filepath.ToSlash(dir), filepath.Base(absolutePath), approvedContent,
+		ctx, sessionID, root.FS(), filepath.ToSlash(dir), filepath.Base(absolutePath), approvedContent,
 		func(p ingest.Progress) error {
 			a.emit(a.ctx, eventIngestProgress, toIngestProgressResult(p))
 			return nil
@@ -324,7 +330,9 @@ func (a *App) ConfirmImport(sessionID, selectedPath, approvedContent string) err
 // in flight. Its result's SourceURL and DisplayPath are what the frontend
 // echoes back to ConfirmLinkImport.
 func (a *App) PreviewLinkImport(sessionID, rawURL string) (ImportPreviewResult, error) {
-	preview, err := a.ingest.PreviewURL(a.ctx, sessionID, rawURL, func(p ingest.Progress) error {
+	ctx, done := a.beginOperation()
+	defer done()
+	preview, err := a.ingest.PreviewURL(ctx, sessionID, rawURL, func(p ingest.Progress) error {
 		a.emit(a.ctx, eventIngestFormattingProgress, toIngestProgressResult(p))
 		return nil
 	})
@@ -339,8 +347,10 @@ func (a *App) PreviewLinkImport(sessionID, rawURL string) (ImportPreviewResult, 
 // streaming progress via the same "ingest:progress"/"ingest:done"/
 // "ingest:error" events ConfirmImport emits.
 func (a *App) ConfirmLinkImport(sessionID, rawURL, approvedContent string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	summary, err := a.ingest.ConfirmURLImport(
-		a.ctx, sessionID, rawURL, approvedContent,
+		ctx, sessionID, rawURL, approvedContent,
 		func(p ingest.Progress) error {
 			a.emit(a.ctx, eventIngestProgress, toIngestProgressResult(p))
 			return nil
@@ -393,7 +403,9 @@ func (a *App) ListSessionSources(sessionID string) ([]SessionSourceResult, error
 // its ingested_files record from sessionID — never the file on disk, and
 // never another session's copy of it.
 func (a *App) RemoveSessionSource(sessionID, itemID string) error {
-	return a.ingest.RemoveSource(a.ctx, sessionID, itemID)
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.ingest.RemoveSource(ctx, sessionID, itemID)
 }
 
 // SourceDocumentSegmentResult is the desktop-facing DTO for one ordered

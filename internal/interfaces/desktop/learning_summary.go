@@ -145,11 +145,13 @@ func (a *App) GetLearningSummary(sessionID string) (LearningSummaryStateDTO, err
 // the stored one. Only one generation runs at a time; when it ends, with or
 // without success, eventLearningSummaryFinished is emitted.
 func (a *App) GenerateLearningSummary(sessionID string) (LearningSummaryStateDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	sessionID, invalid := a.requireLearningSummarySession(sessionID)
 	if invalid != nil {
 		return LearningSummaryStateDTO{}, invalid
 	}
-	ctx, release, ok := a.learningSummaryGeneration.beginFor(a.ctx, sessionID)
+	ctx, release, ok := a.learningSummaryGeneration.beginFor(ctx, sessionID)
 	if !ok {
 		return LearningSummaryStateDTO{}, &LearningSummaryError{
 			Code: learningSummaryCodeGenerationInProgress, Message: "a learning summary is already being generated",

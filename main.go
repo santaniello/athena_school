@@ -25,6 +25,7 @@ import (
 	applicationmindmap "github.com/santaniello/athena/internal/application/mindmap"
 	"github.com/santaniello/athena/internal/application/modelcatalog"
 	"github.com/santaniello/athena/internal/application/onboarding"
+	"github.com/santaniello/athena/internal/application/opgate"
 	"github.com/santaniello/athena/internal/application/oplog"
 	applicationprogress "github.com/santaniello/athena/internal/application/progress"
 	applicationquiz "github.com/santaniello/athena/internal/application/quiz"
@@ -312,13 +313,15 @@ func main() {
 	if err != nil {
 		lifecycle.Fatal("resolving backups directory", err)
 	}
+	operationGate := opgate.New()
 	backupService := applicationbackup.NewService(applicationbackup.Ports{
 		Archive:     backupfile.NewArchive(backupsDir),
 		Snapshotter: sqlite.NewSnapshotter(db),
 		Restorer:    sqlite.NewRestorer(db),
 		Config:      configStore,
 		Index:       indexLoader,
-		Reloader:    indexLoader,
+		Rebuilder:   indexLoader,
+		Operations:  operationGate,
 		LLM:         llmClient,
 		Settings:    settingsService,
 	}, buildVersion(), sqlite.SchemaVersion(), applicationbackup.WithLogger(lifecycle.module("application")))
@@ -329,6 +332,7 @@ func main() {
 		desktop.WithLogger(lifecycle.module("application")),
 		desktop.WithModelSettings(settingsService),
 		desktop.WithBackupService(backupService),
+		desktop.WithOperationGate(operationGate),
 		desktop.WithAttemptService(attemptService),
 		desktop.WithGenerationService(generationService),
 		desktop.WithHintService(hintService),

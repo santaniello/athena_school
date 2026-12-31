@@ -318,7 +318,9 @@ func toStudySessionResult(s domainstudy.Session) StudySessionResult {
 // required. Call RequestOpeningTurn afterwards to stream the assistant's
 // opening turn once the chat view is already showing.
 func (a *App) StartStudySession(topic, folderID, goal string) (StudySessionResult, error) {
-	session, err := a.study.Start(a.ctx, topic, folderID, goal)
+	ctx, done := a.beginOperation()
+	defer done()
+	session, err := a.study.Start(ctx, topic, folderID, goal)
 	if err != nil {
 		return StudySessionResult{}, err
 	}
@@ -331,7 +333,9 @@ func (a *App) StartStudySession(topic, folderID, goal string) (StudySessionResul
 // study:context-* transition later, in the background, once a triggered
 // catalog refresh completes.
 func (a *App) ResumeStudySession(sessionID string) (StudySessionHistoryResult, error) {
-	session, page, err := a.study.Resume(a.ctx, sessionID,
+	ctx, done := a.beginOperation()
+	defer done()
+	session, page, err := a.study.Resume(ctx, sessionID,
 		func(event applicationstudy.ContextEvent) { a.emitContextEvent(sessionID, event) },
 		func(message string) { a.emitContextUnavailable(sessionID, message) },
 	)
@@ -409,7 +413,9 @@ func (a *App) GetStudySessionUsage(sessionID string) (StudySessionUsageResult, e
 
 // MoveStudySession reassigns sessionID to folderID.
 func (a *App) MoveStudySession(sessionID, folderID string) error {
-	return a.study.MoveToFolder(a.ctx, sessionID, folderID)
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.study.MoveToFolder(ctx, sessionID, folderID)
 }
 
 // ListStudySessionsByFolder returns every session in the given folder.
@@ -431,7 +437,9 @@ func (a *App) ListStudySessionsByFolder(folderID string) ([]StudySessionResult, 
 // failure). The opening turn performs no retrieval and never emits
 // "study:sources".
 func (a *App) RequestOpeningTurn(sessionID, topic string) error {
-	err := a.study.RequestOpeningTurn(a.ctx, sessionID, topic,
+	ctx, done := a.beginOperation()
+	defer done()
+	err := a.study.RequestOpeningTurn(ctx, sessionID, topic,
 		func(chunk string) error {
 			a.emit(a.ctx, eventStudyChunk, StudyChunkEvent{SessionID: sessionID, Content: chunk})
 			return nil
@@ -455,7 +463,9 @@ func (a *App) RequestOpeningTurn(sessionID, topic string) error {
 // transition (immediately after the user message is persisted, and again
 // after the assistant reply is persisted).
 func (a *App) SendStudyMessage(sessionID, topic, content, sourceMode string) error {
-	err := a.study.SendMessage(a.ctx, sessionID, topic, content, sourceMode,
+	ctx, done := a.beginOperation()
+	defer done()
+	err := a.study.SendMessage(ctx, sessionID, topic, content, sourceMode,
 		func(sources []domainknowledge.Source) error {
 			a.emit(a.ctx, eventStudySources, StudySourcesEvent{SessionID: sessionID, Sources: toStudySourceResults(sources)})
 			return nil
@@ -481,13 +491,17 @@ func (a *App) SendStudyMessage(sessionID, topic, content, sourceMode string) err
 // "study:context-compacting" and then "study:context-compacted" or
 // "study:compaction-failed", and returns the error when nothing was compacted.
 func (a *App) CompactStudySession(sessionID string) error {
-	return a.study.CompactSession(a.ctx, sessionID, a.compactionHooks(sessionID))
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.study.CompactSession(ctx, sessionID, a.compactionHooks(sessionID))
 }
 
 // DeleteStudySession permanently deletes sessionID and every message in it.
 // This cannot be undone.
 func (a *App) DeleteStudySession(sessionID string) error {
-	return a.study.DeleteSession(a.ctx, sessionID)
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.study.DeleteSession(ctx, sessionID)
 }
 
 // StudyProgressEvidenceResult is one proof behind a concept of

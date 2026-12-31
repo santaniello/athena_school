@@ -37,8 +37,9 @@ type fixture struct {
 	restorer    *backupdomainmocks.MockRestorer
 	config      *configmocks.MockStore
 	index       *backupmocks.MockIndexGuard
-	reloader    *backupmocks.MockIndexReloader
+	rebuilder   *backupmocks.MockIndexRebuilder
 	llm         *llmmocks.MockCallSuspender
+	operations  *backupmocks.MockOperationSuspender
 	settings    *backupmocks.MockSettingsApplier
 	logs        *bytes.Buffer
 	service     *backup.Service
@@ -52,14 +53,15 @@ func newFixture(t *testing.T) *fixture {
 		restorer:    backupdomainmocks.NewMockRestorer(t),
 		config:      configmocks.NewMockStore(t),
 		index:       backupmocks.NewMockIndexGuard(t),
-		reloader:    backupmocks.NewMockIndexReloader(t),
+		rebuilder:   backupmocks.NewMockIndexRebuilder(t),
 		llm:         llmmocks.NewMockCallSuspender(t),
+		operations:  backupmocks.NewMockOperationSuspender(t),
 		settings:    backupmocks.NewMockSettingsApplier(t),
 		logs:        new(bytes.Buffer),
 	}
 	f.service = backup.NewService(backup.Ports{
 		Archive: f.archive, Snapshotter: f.snapshotter, Restorer: f.restorer, Config: f.config,
-		Index: f.index, Reloader: f.reloader, LLM: f.llm, Settings: f.settings,
+		Index: f.index, Rebuilder: f.rebuilder, Operations: f.operations, LLM: f.llm, Settings: f.settings,
 	}, appVersion, schemaVersion,
 		backup.WithClock(func() time.Time { return fixedNow }),
 		backup.WithLogger(slog.New(slog.NewTextHandler(f.logs, nil))))
@@ -226,7 +228,15 @@ func (f *fixture) expectOpen(events *[]string, manifest domainbackup.Manifest) {
 	}, nil).Once()
 }
 
+func (f *fixture) expectSuspendOperations(events *[]string) {
+	f.operations.EXPECT().SuspendOperations(hasDeadline()).RunAndReturn(func(context.Context) (func(), error) {
+		*events = append(*events, "suspend operations")
+		return func() { *events = append(*events, "resume operations") }, nil
+	}).Once()
+}
+
 func (f *fixture) expectSuspend(events *[]string) {
+	f.expectSuspendOperations(events)
 	f.llm.EXPECT().SuspendCalls(hasDeadline()).RunAndReturn(func(context.Context) (func(), error) {
 		*events = append(*events, "suspend llm")
 		return func() { *events = append(*events, "resume llm") }, nil
@@ -284,7 +294,7 @@ func TestRestore_replacesTheContentKeepsTheKeyAndReloadsEverything(t *testing.T)
 		events = append(events, "apply settings")
 		return nil
 	}).Once()
-	f.reloader.EXPECT().Retry(context.Background()).RunAndReturn(func(context.Context) domainknowledge.IndexStatus {
+	f.rebuilder.EXPECT().Rebuild(context.Background()).RunAndReturn(func(context.Context) domainknowledge.IndexStatus {
 		events = append(events, "reload index")
 		return domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}
 	}).Once()
@@ -296,8 +306,8 @@ func TestRestore_replacesTheContentKeepsTheKeyAndReloadsEverything(t *testing.T)
 	// and the index reload after the reservation is released
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"suspend llm", "reserve index", "read config for safety backup", "safety backup", "restore database",
-		"read config", "save config", "apply settings", "release index", "reload index", "resume llm", "close backup",
+		"suspend operations", "suspend llm", "reserve index", "read config for safety backup", "safety backup", "restore database",
+		"read config", "save config", "apply settings", "release index", "reload index", "resume llm", "resume operations", "close backup",
 	}, events)
 }
 
@@ -313,7 +323,7 @@ func TestRestore_savesOnlyTheBackedUpSettingsWhenThereIsNoConfigFile(t *testing.
 	f.config.EXPECT().Load().Return(domainconfig.Config{}, os.ErrNotExist).Once()
 	f.config.EXPECT().Save(backedUpSettings().ApplyTo(domainconfig.Config{})).Return(nil).Once()
 	f.settings.EXPECT().ApplyStored().Return(nil).Once()
-	f.reloader.EXPECT().Retry(context.Background()).Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}).Once()
+	f.rebuilder.EXPECT().Rebuild(context.Background()).Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}).Once()
 
 	// When restoring it
 	err := f.service.Restore(context.Background(), restoreName)
@@ -353,6 +363,7 @@ func TestRestore_failsWhenTheRunningAICallsCannotBeStopped(t *testing.T) {
 	f := newFixture(t)
 	var events []string
 	f.expectOpen(&events, manifestOf(schemaVersion))
+	f.expectSuspendOperations(&events)
 	f.llm.EXPECT().SuspendCalls(hasDeadline()).Return(nil, assert.AnError).Once()
 
 	// When restoring
@@ -360,6 +371,21 @@ func TestRestore_failsWhenTheRunningAICallsCannotBeStopped(t *testing.T) {
 
 	// Then nothing was replaced
 	assert.ErrorIs(t, err, assert.AnError)
+	assert.Equal(t, []string{"suspend operations", "resume operations", "close backup"}, events)
+}
+
+func TestRestore_failsWhenTheRunningOperationsDoNotEnd(t *testing.T) {
+	// Given operations that do not end in time
+	f := newFixture(t)
+	var events []string
+	f.expectOpen(&events, manifestOf(schemaVersion))
+	f.operations.EXPECT().SuspendOperations(hasDeadline()).Return(nil, assert.AnError).Once()
+
+	// When restoring
+	err := f.service.Restore(context.Background(), restoreName)
+
+	// Then nothing was replaced
+	require.ErrorIs(t, err, assert.AnError)
 	assert.Equal(t, []string{"close backup"}, events)
 }
 
@@ -376,7 +402,7 @@ func TestRestore_failsWhenARunningImportDoesNotLeaveTheIndex(t *testing.T) {
 
 	// Then nothing was replaced and the AI calls run again
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Equal(t, []string{"suspend llm", "resume llm", "close backup"}, events)
+	assert.Equal(t, []string{"suspend operations", "suspend llm", "resume llm", "resume operations", "close backup"}, events)
 }
 
 func TestRestore_doesNotReplaceAnythingWhenTheSafetyBackupFails(t *testing.T) {
@@ -394,7 +420,7 @@ func TestRestore_doesNotReplaceAnythingWhenTheSafetyBackupFails(t *testing.T) {
 	// Then the current data is untouched, the index is released and the calls resume
 	assert.ErrorIs(t, err, assert.AnError)
 	assert.Equal(t, []string{
-		"suspend llm", "reserve index", "read config for safety backup", "safety backup", "release index", "resume llm", "close backup",
+		"suspend operations", "suspend llm", "reserve index", "read config for safety backup", "safety backup", "release index", "resume llm", "resume operations", "close backup",
 	}, events)
 }
 
@@ -426,7 +452,7 @@ func TestRestore_reportsThatTheContentWasRestoredWhenTheSettingsCannotBeSaved(t 
 	f.restorer.EXPECT().Restore(context.Background(), extractedDB).Return(nil).Once()
 	f.config.EXPECT().Load().Return(storedConfig(), nil).Once()
 	f.config.EXPECT().Save(backedUpSettings().ApplyTo(storedConfig())).Return(assert.AnError).Once()
-	f.reloader.EXPECT().Retry(context.Background()).Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}).Once()
+	f.rebuilder.EXPECT().Rebuild(context.Background()).Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}).Once()
 
 	// When restoring
 	err := f.service.Restore(context.Background(), restoreName)
@@ -446,7 +472,7 @@ func TestRestore_reportsThatTheContentWasRestoredWhenTheConfigCannotBeRead(t *te
 	f.expectSafetyBackup(&events, nil)
 	f.restorer.EXPECT().Restore(context.Background(), extractedDB).Return(nil).Once()
 	f.config.EXPECT().Load().Return(domainconfig.Config{}, assert.AnError).Once()
-	f.reloader.EXPECT().Retry(context.Background()).Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}).Once()
+	f.rebuilder.EXPECT().Rebuild(context.Background()).Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}).Once()
 
 	// When restoring
 	err := f.service.Restore(context.Background(), restoreName)
@@ -467,7 +493,7 @@ func TestRestore_succeedsAndLogsWhenThePreferencesCannotBeAppliedOrTheIndexFails
 	f.config.EXPECT().Load().Return(storedConfig(), nil).Once()
 	f.config.EXPECT().Save(backedUpSettings().ApplyTo(storedConfig())).Return(nil).Once()
 	f.settings.EXPECT().ApplyStored().Return(errors.New("apply failed")).Once()
-	f.reloader.EXPECT().Retry(context.Background()).
+	f.rebuilder.EXPECT().Rebuild(context.Background()).
 		Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateFailed, LastError: "boom"}).Once()
 
 	// When restoring
@@ -476,7 +502,7 @@ func TestRestore_succeedsAndLogsWhenThePreferencesCannotBeAppliedOrTheIndexFails
 	// Then it still succeeds, with a WARN for each failed step
 	require.NoError(t, err)
 	assert.Contains(t, f.logs.String(), "applying the restored preferences failed")
-	assert.Contains(t, f.logs.String(), "reloading the knowledge index failed")
+	assert.Contains(t, f.logs.String(), "rebuilding the knowledge index failed")
 }
 
 func TestRestore_logsTheIndexReloadOnlyWhenItFailed(t *testing.T) {
@@ -488,7 +514,6 @@ func TestRestore_logsTheIndexReloadOnlyWhenItFailed(t *testing.T) {
 		{"ready", domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}, false},
 		{"ready with warnings", domainknowledge.IndexStatus{State: domainknowledge.IndexStateReadyWithWarnings}, false},
 		{"failed without a message", domainknowledge.IndexStatus{State: domainknowledge.IndexStateFailed}, true},
-		{"kept the old snapshot but reported an error", domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady, LastError: "boom"}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -503,14 +528,14 @@ func TestRestore_logsTheIndexReloadOnlyWhenItFailed(t *testing.T) {
 			f.config.EXPECT().Load().Return(storedConfig(), nil).Once()
 			f.config.EXPECT().Save(backedUpSettings().ApplyTo(storedConfig())).Return(nil).Once()
 			f.settings.EXPECT().ApplyStored().Return(nil).Once()
-			f.reloader.EXPECT().Retry(context.Background()).Return(tt.status).Once()
+			f.rebuilder.EXPECT().Rebuild(context.Background()).Return(tt.status).Once()
 
 			// When restoring
 			err := f.service.Restore(context.Background(), restoreName)
 
 			// Then it succeeds and only a failed reload is logged
 			require.NoError(t, err)
-			assert.Equal(t, tt.logged, bytes.Contains(f.logs.Bytes(), []byte("reloading the knowledge index failed")))
+			assert.Equal(t, tt.logged, bytes.Contains(f.logs.Bytes(), []byte("rebuilding the knowledge index failed")))
 		})
 	}
 }

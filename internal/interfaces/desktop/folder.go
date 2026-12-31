@@ -9,7 +9,9 @@ type FolderResult struct {
 
 // CreateFolder creates a new folder named name.
 func (a *App) CreateFolder(name string) (FolderResult, error) {
-	f, err := a.folder.CreateFolder(a.ctx, name)
+	ctx, done := a.beginOperation()
+	defer done()
+	f, err := a.folder.CreateFolder(ctx, name)
 	if err != nil {
 		return FolderResult{}, err
 	}
@@ -18,20 +20,26 @@ func (a *App) CreateFolder(name string) (FolderResult, error) {
 
 // RenameFolder renames the folder with the given id.
 func (a *App) RenameFolder(id, name string) error {
-	return a.folder.RenameFolder(a.ctx, id, name)
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.folder.RenameFolder(ctx, id, name)
 }
 
 // DeleteFolder deletes the folder with the given id and every session
 // inside it — nothing in the folder survives.
 func (a *App) DeleteFolder(id string) error {
-	return a.folder.DeleteFolder(a.ctx, id)
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.folder.DeleteFolder(ctx, id)
 }
 
 // SetFolderArchLabEnabled switches the Architecture Lab on or off for the
 // folder with the given id. It only gates generating new challenges from the
 // folder's sessions.
 func (a *App) SetFolderArchLabEnabled(id string, enabled bool) error {
-	return a.folder.SetArchLabEnabled(a.ctx, id, enabled)
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.folder.SetArchLabEnabled(ctx, id, enabled)
 }
 
 // ListFolders returns every folder.
