@@ -147,7 +147,7 @@ function GoogleDriveSection({ status, needsReconnect, onChanged }: GoogleDriveSe
             Copy every new backup to Google Drive
           </label>
           <form className="flex items-end gap-2" onSubmit={(event) => void handleSaveFolder(event)}>
-            <div className="flex flex-1 flex-col gap-1.5">
+            <div className="flex w-full max-w-xs flex-col gap-1.5">
               <Label htmlFor="drive-folder">Folder name</Label>
               <Input
                 id="drive-folder"
@@ -159,19 +159,18 @@ function GoogleDriveSection({ status, needsReconnect, onChanged }: GoogleDriveSe
             <Button type="submit" variant="outline" disabled={pending !== null}>
               Save folder
             </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending !== null}
+              onClick={() => void run('other', disconnectDrive)}
+            >
+              Disconnect
+            </Button>
           </form>
           <p className="text-xs text-muted-foreground">
             Changing the folder does not move the backups you already have in Google Drive.
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="self-start"
-            disabled={pending !== null}
-            onClick={() => void run('other', disconnectDrive)}
-          >
-            Disconnect
-          </Button>
         </>
       )}
 
