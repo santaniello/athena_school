@@ -13,6 +13,7 @@ const EXPECTED_IDS: AppSection[] = [
   'flashcards',
   'interview',
   'documentation',
+  'backup',
   'profile',
   'settings',
 ]
@@ -32,6 +33,7 @@ describe('NAVIGATION', () => {
       'mindmap',
       'progress',
       'documentation',
+      'backup',
       'profile',
       'settings',
     ])
@@ -41,9 +43,17 @@ describe('NAVIGATION', () => {
     expect(NAVIGATION.map((item) => item.id)).not.toContain('knowledge')
   })
 
-  it('pins documentation, profile and settings to the sidebar footer group, with profile directly above settings', () => {
+  it('pins documentation, backup, profile and settings to the sidebar footer group, with profile directly above settings', () => {
     const footer = NAVIGATION.filter((item) => item.group === 'footer').map((item) => item.id)
-    expect(footer).toEqual(['documentation', 'profile', 'settings'])
+    expect(footer).toEqual(['documentation', 'backup', 'profile', 'settings'])
+  })
+
+  it('describes the backup section without promising the profile or the key', () => {
+    const item = NAVIGATION.find((entry) => entry.id === 'backup')
+    expect(item?.label).toBe('Backup')
+    expect(item?.description).toBe(
+      'Save your study content to a backup file and restore it later. Your profile and OpenRouter key are never included.',
+    )
   })
 
   it('names the challenge section Architecture Lab', () => {

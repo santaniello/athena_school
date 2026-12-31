@@ -50,6 +50,10 @@ export function ConfirmLinkImport(arg1, arg2, arg3) {
   return window['go']['desktop']['App']['ConfirmLinkImport'](arg1, arg2, arg3);
 }
 
+export function CreateBackup() {
+  return window['go']['desktop']['App']['CreateBackup']();
+}
+
 export function CreateFolder(arg1) {
   return window['go']['desktop']['App']['CreateFolder'](arg1);
 }
@@ -64,6 +68,10 @@ export function DeclineOffer(arg1) {
 
 export function DeclineQuizOffer(arg1) {
   return window['go']['desktop']['App']['DeclineQuizOffer'](arg1);
+}
+
+export function DeleteBackup(arg1) {
+  return window['go']['desktop']['App']['DeleteBackup'](arg1);
 }
 
 export function DeleteCanonicalProblem(arg1) {
@@ -254,6 +262,10 @@ export function ListAttempts(arg1) {
   return window['go']['desktop']['App']['ListAttempts'](arg1);
 }
 
+export function ListBackups() {
+  return window['go']['desktop']['App']['ListBackups']();
+}
+
 export function ListCanonicalHistory(arg1) {
   return window['go']['desktop']['App']['ListCanonicalHistory'](arg1);
 }
@@ -368,6 +380,10 @@ export function RequestOpeningTurn(arg1, arg2) {
 
 export function ResetLocalData() {
   return window['go']['desktop']['App']['ResetLocalData']();
+}
+
+export function RestoreBackup(arg1) {
+  return window['go']['desktop']['App']['RestoreBackup'](arg1);
 }
 
 export function ResumeStudySession(arg1) {

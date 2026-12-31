@@ -179,11 +179,16 @@ func (a *App) beginMindMapGeneration() (context.Context, func(), *MindMapError) 
 	if a.mindMapGenerator == nil {
 		return nil, nil, mindMapUnavailable()
 	}
-	ctx, release, ok := a.mindMapGeneration.begin(a.ctx)
+	operationCtx, done := a.beginOperation()
+	ctx, release, ok := a.mindMapGeneration.begin(operationCtx)
 	if !ok {
+		done()
 		return nil, nil, &MindMapError{Code: mindMapCodeGenerationInProgress, Message: "a mind map is already being generated"}
 	}
-	return ctx, release, nil
+	return ctx, func() {
+		release()
+		done()
+	}, nil
 }
 
 // requireMindMapID trims a mind map id and refuses an empty one.
@@ -282,6 +287,8 @@ func (a *App) GetMindMap(id string) (MindMapDTO, error) {
 
 // SaveMindMapDiagram stores the user's edit of a mind map's draw.io document.
 func (a *App) SaveMindMapDiagram(id, diagramXML string) (MindMapDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.mindMaps == nil {
 		return MindMapDTO{}, mindMapUnavailable()
 	}
@@ -289,7 +296,7 @@ func (a *App) SaveMindMapDiagram(id, diagramXML string) (MindMapDTO, error) {
 	if invalid != nil {
 		return MindMapDTO{}, invalid
 	}
-	mindMap, err := a.mindMaps.SaveDiagram(a.ctx, id, diagramXML)
+	mindMap, err := a.mindMaps.SaveDiagram(ctx, id, diagramXML)
 	if err != nil {
 		return MindMapDTO{}, a.mindMapError(err)
 	}
@@ -298,6 +305,8 @@ func (a *App) SaveMindMapDiagram(id, diagramXML string) (MindMapDTO, error) {
 
 // DeleteMindMap removes a mind map.
 func (a *App) DeleteMindMap(id string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.mindMaps == nil {
 		return mindMapUnavailable()
 	}
@@ -305,7 +314,7 @@ func (a *App) DeleteMindMap(id string) error {
 	if invalid != nil {
 		return invalid
 	}
-	if err := a.mindMaps.DeleteMindMap(a.ctx, id); err != nil {
+	if err := a.mindMaps.DeleteMindMap(ctx, id); err != nil {
 		return a.mindMapError(err)
 	}
 	return nil
@@ -347,6 +356,8 @@ type MindMapOfferResolvedEvent struct {
 // GenerateMindMap, so CancelMindMapGeneration cancels it. On failure the offer
 // stays pending.
 func (a *App) AcceptMindMapOffer(offerID string) (MindMapSummaryDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.mindMapOffers == nil {
 		return MindMapSummaryDTO{}, mindMapUnavailable()
 	}
@@ -354,7 +365,7 @@ func (a *App) AcceptMindMapOffer(offerID string) (MindMapSummaryDTO, error) {
 	if offerID == "" {
 		return MindMapSummaryDTO{}, mindMapInvalidInput("offer id is required")
 	}
-	ctx, release, ok := a.mindMapGeneration.begin(a.ctx)
+	ctx, release, ok := a.mindMapGeneration.begin(ctx)
 	if !ok {
 		return MindMapSummaryDTO{}, &MindMapError{Code: mindMapCodeGenerationInProgress, Message: "a mind map is already being generated"}
 	}
@@ -371,6 +382,8 @@ func (a *App) AcceptMindMapOffer(offerID string) (MindMapSummaryDTO, error) {
 
 // DeclineMindMapOffer removes the offer. Nothing is created.
 func (a *App) DeclineMindMapOffer(offerID string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.mindMapOffers == nil {
 		return mindMapUnavailable()
 	}
@@ -378,7 +391,7 @@ func (a *App) DeclineMindMapOffer(offerID string) error {
 	if offerID == "" {
 		return mindMapInvalidInput("offer id is required")
 	}
-	if err := a.mindMapOffers.Decline(a.ctx, offerID); err != nil {
+	if err := a.mindMapOffers.Decline(ctx, offerID); err != nil {
 		return a.mindMapError(err)
 	}
 	return nil

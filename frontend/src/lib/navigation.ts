@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   BookOpen,
   ClipboardCheck,
+  DatabaseBackup,
   FileText,
   Home,
   Layers,
@@ -27,6 +28,7 @@ export type AppSection =
   | 'flashcards'
   | 'interview'
   | 'documentation'
+  | 'backup'
   | 'profile'
   | 'settings'
 
@@ -128,6 +130,16 @@ export const NAVIGATION: NavItem[] = [
     status: 'unlocked',
     group: 'footer',
     description: 'What Athena is for, how study sessions work, and what the Knowledge Engine adds.',
+  },
+  {
+    id: 'backup',
+    label: 'Backup',
+    icon: DatabaseBackup,
+    phase: 1,
+    status: 'unlocked',
+    group: 'footer',
+    description:
+      'Save your study content to a backup file and restore it later. Your profile and OpenRouter key are never included.',
   },
   {
     id: 'profile',

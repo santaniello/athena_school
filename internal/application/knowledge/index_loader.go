@@ -182,6 +182,25 @@ func (l *IndexLoader) Retry(ctx context.Context) domainknowledge.IndexStatus {
 	return status
 }
 
+// Rebuild loads the index of a database that has just been replaced. Unlike
+// Retry it never falls back to the previous snapshot, which describes content
+// that is gone: on failure the store is emptied and the index is reported as
+// failed with no snapshot, so the UI offers a retry instead of searching it.
+func (l *IndexLoader) Rebuild(ctx context.Context) domainknowledge.IndexStatus {
+	l.opMu.Lock()
+	defer l.opMu.Unlock()
+
+	l.setStatus(domainknowledge.IndexStatus{State: domainknowledge.IndexStateLoading})
+	status := l.doReload(ctx)
+	if status.State == domainknowledge.IndexStateFailed {
+		if err := l.store.ReplaceAll(ctx, nil); err != nil {
+			l.events().Error("discarding the outdated index failed", "operation", "rebuild_index", "error", err)
+		}
+	}
+	l.setStatus(status)
+	return status
+}
+
 func (l *IndexLoader) setStatus(status domainknowledge.IndexStatus) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

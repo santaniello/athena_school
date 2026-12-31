@@ -81,6 +81,7 @@ Payments         Paddle
 | [12-remove-local-login.md](phase-01-desktop-mvp/12-remove-local-login.md) | Removes local account/login — single-user install, no data was ever account-owned |
 | [13-reset-local-data.md](phase-01-desktop-mvp/13-reset-local-data.md) | Settings action to permanently clear study sessions, folders, and knowledge, live, without closing the app |
 | [16-factory-reset.md](phase-01-desktop-mvp/16-factory-reset.md) | Second reset choice in Settings that also erases the profile, the OpenRouter key and usage history, with each choice's consequences explained |
+| [17-backup.md](phase-01-desktop-mvp/17-backup.md) | Backup section that exports and restores the study content, usage and preferences, never the profile or the OpenRouter key |
 
 ---
 

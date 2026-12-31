@@ -227,11 +227,13 @@ type QuizAttemptResultDTO struct {
 // the default) of the given difficulty (blank for medium). Only one generation
 // runs at a time.
 func (a *App) GenerateQuiz(sessionID string, count int, difficulty string) (QuizSummaryDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.quizGenerator == nil {
 		return QuizSummaryDTO{}, quizUnavailable()
 	}
 	spec := domainquiz.Spec{Count: count, Difficulty: domainquiz.Difficulty(strings.TrimSpace(difficulty))}
-	ctx, release, ok := a.quizGeneration.begin(a.ctx)
+	ctx, release, ok := a.quizGeneration.begin(ctx)
 	if !ok {
 		return QuizSummaryDTO{}, &QuizError{Code: quizCodeGenerationInProgress, Message: "a quiz is already being generated"}
 	}
@@ -287,6 +289,8 @@ func (a *App) GetQuiz(id string) (QuizDTO, error) {
 // SubmitQuizAttempt grades the user's answers and stores the attempt. A
 // question left out, or with a null selectedIndex, is blank.
 func (a *App) SubmitQuizAttempt(quizID string, selections []QuizSelectionDTO) (QuizAttemptSummaryDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.quizzes == nil {
 		return QuizAttemptSummaryDTO{}, quizUnavailable()
 	}
@@ -294,7 +298,7 @@ func (a *App) SubmitQuizAttempt(quizID string, selections []QuizSelectionDTO) (Q
 	for i, selection := range selections {
 		chosen[i] = domainquiz.Selection{QuestionID: selection.QuestionID, SelectedIndex: selection.SelectedIndex}
 	}
-	attempt, err := a.quizzes.SubmitAttempt(a.ctx, quizID, chosen)
+	attempt, err := a.quizzes.SubmitAttempt(ctx, quizID, chosen)
 	if err != nil {
 		return QuizAttemptSummaryDTO{}, a.quizError(err)
 	}
@@ -350,10 +354,12 @@ func (a *App) GetQuizAttemptResult(attemptID string) (QuizAttemptResultDTO, erro
 
 // DeleteQuiz removes a quiz with its attempts.
 func (a *App) DeleteQuiz(id string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.quizzes == nil {
 		return quizUnavailable()
 	}
-	if err := a.quizzes.DeleteQuiz(a.ctx, id); err != nil {
+	if err := a.quizzes.DeleteQuiz(ctx, id); err != nil {
 		return a.quizError(err)
 	}
 	return nil
@@ -427,6 +433,8 @@ type QuizOfferResolvedEvent struct {
 // GenerateQuiz, so CancelQuizGeneration cancels it. On failure the offer stays
 // pending.
 func (a *App) AcceptQuizOffer(offerID string, count int, difficulty string) (QuizSummaryDTO, error) {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.quizOffers == nil {
 		return QuizSummaryDTO{}, quizUnavailable()
 	}
@@ -435,7 +443,7 @@ func (a *App) AcceptQuizOffer(offerID string, count int, difficulty string) (Qui
 		return QuizSummaryDTO{}, quizInvalidInput("offer id is required")
 	}
 	spec := domainquiz.Spec{Count: count, Difficulty: domainquiz.Difficulty(strings.TrimSpace(difficulty))}
-	ctx, release, ok := a.quizGeneration.begin(a.ctx)
+	ctx, release, ok := a.quizGeneration.begin(ctx)
 	if !ok {
 		return QuizSummaryDTO{}, &QuizError{Code: quizCodeGenerationInProgress, Message: "a quiz is already being generated"}
 	}
@@ -452,6 +460,8 @@ func (a *App) AcceptQuizOffer(offerID string, count int, difficulty string) (Qui
 
 // DeclineQuizOffer removes the offer. Nothing is created.
 func (a *App) DeclineQuizOffer(offerID string) error {
+	ctx, done := a.beginOperation()
+	defer done()
 	if a.quizOffers == nil {
 		return quizUnavailable()
 	}
@@ -459,7 +469,7 @@ func (a *App) DeclineQuizOffer(offerID string) error {
 	if offerID == "" {
 		return quizInvalidInput("offer id is required")
 	}
-	if err := a.quizOffers.Decline(a.ctx, offerID); err != nil {
+	if err := a.quizOffers.Decline(ctx, offerID); err != nil {
 		return a.quizError(err)
 	}
 	return nil
