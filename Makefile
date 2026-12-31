@@ -1,3 +1,5 @@
+.PHONY: build dev test lint mutation-go mutation-frontend mock install-hooks
+
 build:
 	wails build -tags webkit2_41
 
