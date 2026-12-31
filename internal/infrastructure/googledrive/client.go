@@ -22,6 +22,8 @@ const (
 	folderMimeType = "application/vnd.google-apps.folder"
 	backupMimeType = "application/zip"
 
+	generateIDsPath = "/drive/v3/files/generateIds"
+
 	// The marker finds the backups folder again after a reinstall.
 	markerKey   = "athena"
 	markerValue = "backups"
@@ -91,13 +93,20 @@ type fileList struct {
 }
 
 type fileMetadata struct {
+	ID            string            `json:"id,omitempty"`
 	Name          string            `json:"name"`
 	MimeType      string            `json:"mimeType"`
 	Parents       []string          `json:"parents,omitempty"`
 	AppProperties map[string]string `json:"appProperties"`
 }
 
+// errConflict means the ID of a new file is already taken; it never leaves this
+// package.
+var errConflict = errors.New("the file id already exists")
+
 // EnsureFolder finds the folder this app made under that name, or creates it.
+// The ID is chosen before the creation, so a retry after a lost answer cannot
+// make a second folder: Drive refuses the ID it already has.
 func (c *Client) EnsureFolder(ctx context.Context, name string) (string, error) {
 	found, err := c.search(ctx, fmt.Sprintf(
 		"mimeType = '%s' and name = '%s' and trashed = false and appProperties has { key='%s' and value='%s' }",
@@ -108,17 +117,30 @@ func (c *Client) EnsureFolder(ctx context.Context, name string) (string, error) 
 	if len(found) > 0 {
 		return found[0].ID, nil
 	}
-	var created driveFileResource
-	err = c.callJSON(ctx, http.MethodPost, "/drive/v3/files?fields=id", fileMetadata{
-		Name: name, MimeType: folderMimeType, AppProperties: map[string]string{markerKey: markerValue},
-	}, &created)
+	id, err := c.newFileID(ctx)
 	if err != nil {
 		return "", err
 	}
-	if created.ID == "" {
-		return "", backup.ErrRemoteUnavailable
+	err = c.callJSON(ctx, http.MethodPost, "/drive/v3/files?fields=id", fileMetadata{
+		ID: id, Name: name, MimeType: folderMimeType, AppProperties: map[string]string{markerKey: markerValue},
+	}, nil)
+	if err != nil && !errors.Is(err, errConflict) {
+		return "", err
 	}
-	return created.ID, nil
+	return id, nil
+}
+
+func (c *Client) newFileID(ctx context.Context) (string, error) {
+	var generated struct {
+		IDs []string `json:"ids"`
+	}
+	if err := c.callJSON(ctx, http.MethodGet, generateIDsPath+"?count=1&space=drive", nil, &generated); err != nil {
+		return "", err
+	}
+	if len(generated.IDs) == 0 || generated.IDs[0] == "" {
+		return "", fmt.Errorf("%w: no file id was given", backup.ErrRemoteUnavailable)
+	}
+	return generated.IDs[0], nil
 }
 
 // List returns the backups in the folder, newest first.
@@ -384,6 +406,8 @@ func translate(resp *http.Response) (retry bool, err error) {
 		return false, backup.ErrReconnect
 	case resp.StatusCode == http.StatusNotFound:
 		return false, backup.ErrNotFound
+	case resp.StatusCode == http.StatusConflict:
+		return false, errConflict
 	case resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode >= http.StatusInternalServerError:
 		return true, statusError(resp)
 	case resp.StatusCode != http.StatusForbidden:

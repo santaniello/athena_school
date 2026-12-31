@@ -80,6 +80,12 @@ See [ADR-008](../../decisions/ADR-008-google-drive-and-os-keychain.md).
   their app version, schema version and date in `appProperties`, so listing
   downloads nothing. The folder carries a marker that finds it again after a
   reinstall.
+- Disconnect and the factory reset first cancel a pending login and wait for it
+  to end, so a late consent cannot bring the connection back. Leaving the screen
+  cancels it too.
+- The ID of the folder is asked for before it is created, so a retry after a lost
+  answer does not make a second one. A file under the name of a backup counts as
+  already uploaded only when its SHA-256 is the same.
 - A login runs inside the operation gate, so a restore cancels it instead of
   racing with its config write.
 

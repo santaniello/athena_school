@@ -9,7 +9,8 @@ import (
 type generationSlot struct {
 	mu       sync.Mutex
 	cancelFn context.CancelFunc
-	subject  string // what the running generation is for, e.g. a canonical problem id; empty when it has none
+	ended    chan struct{} // closed when the running generation frees the slot
+	subject  string        // what the running generation is for, e.g. a canonical problem id; empty when it has none
 }
 
 // begin reserves the slot. It returns the context the generation runs under and
@@ -28,6 +29,8 @@ func (s *generationSlot) beginFor(parent context.Context, subject string) (conte
 	}
 	ctx, cancel := context.WithCancel(parent)
 	s.cancelFn = cancel
+	ended := make(chan struct{})
+	s.ended = ended
 	s.subject = subject
 	return ctx, func() {
 		cancel()
@@ -35,6 +38,7 @@ func (s *generationSlot) beginFor(parent context.Context, subject string) (conte
 		s.cancelFn = nil
 		s.subject = ""
 		s.mu.Unlock()
+		close(ended)
 	}, true
 }
 
@@ -44,6 +48,27 @@ func (s *generationSlot) cancel() {
 	defer s.mu.Unlock()
 	if s.cancelFn != nil {
 		s.cancelFn()
+	}
+}
+
+// takeOver cancels what runs in the slot, waits until it has ended and reserves
+// the slot. It returns false when ctx ends first.
+func (s *generationSlot) takeOver(ctx context.Context) (func(), bool) {
+	for {
+		if _, free, ok := s.begin(ctx); ok {
+			return free, true
+		}
+		s.mu.Lock()
+		ended := s.ended
+		if s.cancelFn != nil {
+			s.cancelFn()
+		}
+		s.mu.Unlock()
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			return nil, false
+		}
 	}
 }
 

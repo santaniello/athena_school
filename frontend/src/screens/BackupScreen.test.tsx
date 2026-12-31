@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   CreateBackup,
@@ -10,6 +10,7 @@ import {
   ListDriveBackups,
   RestoreBackup,
   RestoreDriveBackup,
+  SetDriveFolder,
   UploadBackupToDrive,
 } from '../../wailsjs/go/desktop/App'
 import BackupScreen from './BackupScreen'
@@ -328,6 +329,40 @@ describe('BackupScreen', () => {
       expect(within(await local()).getAllByRole('listitem')).toHaveLength(2)
       expect(screen.queryByText('No backups in Google Drive yet.')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument()
+    })
+
+    it('can load Drive again after a network failure, and then send a backup', async () => {
+      const user = userEvent.setup()
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListDriveBackups)
+        .mockRejectedValueOnce('google drive could not be reached: no route')
+        .mockResolvedValue([] as never)
+      render(<BackupScreen />)
+
+      await user.click(await screen.findByRole('button', { name: 'Try again' }))
+
+      expect(
+        await screen.findByRole('button', { name: `Send backup ${NEWER.name} to Google Drive` }),
+      ).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    })
+
+    it('blocks the Drive list while the folder changes, since a name may exist in both', async () => {
+      const user = userEvent.setup()
+      let finish: () => void = () => {}
+      vi.mocked(SetDriveFolder).mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+      vi.mocked(GetDriveStatus).mockResolvedValue(CONNECTED)
+      vi.mocked(ListDriveBackups).mockResolvedValue([NEWER] as never)
+      render(<BackupScreen />)
+      const name = `Delete backup ${NEWER.name} from Google Drive`
+      await screen.findByRole('button', { name })
+
+      await user.click(screen.getByRole('button', { name: 'Save folder' }))
+
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+      expect(screen.getByRole('button', { name: `Delete backup ${NEWER.name}` })).toBeEnabled()
+      finish()
+      await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled())
     })
 
     it('asks to reconnect when the access expired', async () => {

@@ -68,6 +68,9 @@ async function loadDrive(): Promise<DriveState> {
 function BackupScreen() {
   const [items, setItems] = useState<BackupItem[] | null>(null)
   const [drive, setDrive] = useState<DriveState | null>(null)
+  // The actions on a Drive backup carry only its name, so they wait while the
+  // folder may be changing: the same name can exist in both.
+  const [driveBusy, setDriveBusy] = useState(false)
   const [error, setError] = useState('')
   const [isCreating, setIsCreating] = useState(false)
   const [uploading, setUploading] = useState('')
@@ -204,7 +207,7 @@ function BackupScreen() {
                   type="button"
                   variant="outline"
                   aria-label={`Send backup ${item.name} to Google Drive`}
-                  disabled={uploading !== ''}
+                  disabled={uploading !== '' || driveBusy}
                   onClick={() => void handleUpload(item)}
                 >
                   {uploading === item.name ? 'Sending...' : 'Send to Drive'}
@@ -220,12 +223,24 @@ function BackupScreen() {
           status={drive.status}
           needsReconnect={drive.needsReconnect}
           onChanged={refreshDrive}
+          onBusyChange={setDriveBusy}
         />
       )}
       {drive?.error && (
-        <Alert variant="destructive">
-          <AlertDescription>{drive.error}</AlertDescription>
-        </Alert>
+        <div className="flex flex-col gap-2">
+          <Alert variant="destructive">
+            <AlertDescription>{drive.error}</AlertDescription>
+          </Alert>
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            disabled={driveBusy}
+            onClick={() => void refreshDrive()}
+          >
+            Try again
+          </Button>
+        </div>
       )}
       {driveItems !== null && driveItems.length === 0 && (
         <p className="text-sm text-muted-foreground">No backups in Google Drive yet.</p>
@@ -235,6 +250,7 @@ function BackupScreen() {
           label="Backups in Google Drive"
           items={driveItems}
           place=" from Google Drive"
+          disabled={driveBusy}
           onRestore={(item) => setAction({ kind: 'restore', place: 'drive', item })}
           onDelete={(item) => setAction({ kind: 'delete', place: 'drive', item })}
         />

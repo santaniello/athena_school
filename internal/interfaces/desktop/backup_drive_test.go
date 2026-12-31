@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 	"github.com/santaniello/athena/internal/application/opgate"
 	domainbackup "github.com/santaniello/athena/internal/domain/backup"
 	domainconfig "github.com/santaniello/athena/internal/domain/config"
+	configmocks "github.com/santaniello/athena/internal/domain/config/mocks"
+	profilemocks "github.com/santaniello/athena/internal/domain/profile/mocks"
+	domainreset "github.com/santaniello/athena/internal/domain/reset"
+	resetmocks "github.com/santaniello/athena/internal/domain/reset/mocks"
 )
 
 const driveBackupName = "athena-backup-20261215-102030.zip"
@@ -226,4 +231,100 @@ func TestApp_RestoreDriveBackup_reloadsLikeALocalRestore(t *testing.T) {
 			assert.Equal(t, warned, logged.Len() > 0)
 		})
 	}
+}
+
+// pendingLogin is a login that waits for the user and takes a moment to stop.
+// ended tells whether it has stopped.
+func pendingLogin() (login func(context.Context) error, started chan struct{}, ended *atomic.Bool) {
+	started, ended = make(chan struct{}), new(atomic.Bool)
+	return func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		time.Sleep(20 * time.Millisecond)
+		ended.Store(true)
+		return ctx.Err()
+	}, started, ended
+}
+
+func TestApp_DisconnectDrive_endsAPendingLoginFirst(t *testing.T) {
+	// Given a login waiting for the user
+	login, started, ended := pendingLogin()
+	app := newTestDriveApp(t, &fakeDriveUseCases{login: login})
+	result := make(chan error, 1)
+	go func() { result <- app.ConnectDrive(DriveConnectInput{}) }()
+	<-started
+
+	// When disconnecting
+	err := app.DisconnectDrive()
+
+	// Then the login ended before, so it cannot bring the credentials back
+	require.NoError(t, err)
+	assert.True(t, ended.Load())
+	assert.ErrorIs(t, <-result, context.Canceled)
+}
+
+func TestApp_FactoryReset_endsAPendingLoginFirst(t *testing.T) {
+	// Given a login waiting for the user and a reset that stops at its first step
+	login, started, ended := pendingLogin()
+	resetter := resetmocks.NewMockResetter(t)
+	endedBefore := false
+	resetter.EXPECT().Reset(context.Background(), domainreset.ScopeFactory).
+		RunAndReturn(func(context.Context, domainreset.Scope) error {
+			endedBefore = ended.Load()
+			return assert.AnError
+		}).Once()
+	app, _, _ := newTestFactoryResetApp(t, resetter, profilemocks.NewMockStore(t),
+		configmocks.NewMockStore(t), suspendingLLM(t))
+	WithDriveService(&fakeDriveUseCases{login: login})(app)
+	result := make(chan error, 1)
+	go func() { result <- app.ConnectDrive(DriveConnectInput{}) }()
+	<-started
+
+	// When running the factory reset
+	err := app.FactoryReset()
+
+	// Then the login had ended before anything was erased
+	require.ErrorIs(t, err, assert.AnError)
+	assert.True(t, endedBefore)
+	assert.ErrorIs(t, <-result, context.Canceled)
+}
+
+func TestApp_withoutDriveLogin_keepsNewLoginsOut(t *testing.T) {
+	// Given a factory reset that is running
+	app := newTestDriveApp(t, &fakeDriveUseCases{})
+
+	// When a login starts meanwhile
+	var during error
+	require.NoError(t, app.withoutDriveLogin(func() error {
+		during = app.ReconnectDrive()
+		return nil
+	}))
+
+	// Then it is refused, and allowed again afterwards
+	assert.ErrorIs(t, during, errDriveLoginRunning)
+	assert.NoError(t, app.ReconnectDrive())
+}
+
+func TestApp_withoutDriveLogin_givesUpOnALoginThatDoesNotStop(t *testing.T) {
+	// Given a login that ignores the cancellation
+	started, release := make(chan struct{}), make(chan struct{})
+	app := newTestDriveApp(t, &fakeDriveUseCases{login: func(context.Context) error {
+		close(started)
+		<-release
+		return nil
+	}})
+	app.driveLoginWait = 20 * time.Millisecond
+	result := make(chan error, 1)
+	go func() { result <- app.ConnectDrive(DriveConnectInput{}) }()
+	<-started
+
+	// When erasing the connection
+	ran := false
+	err := app.withoutDriveLogin(func() error { ran = true; return nil })
+
+	// Then nothing is erased
+	assert.ErrorIs(t, err, errDriveLoginRunning)
+	assert.False(t, ran)
+	close(release)
+	assert.NoError(t, <-result)
 }

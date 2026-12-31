@@ -205,6 +205,22 @@ func TestRemoteDisconnect_reportsAConfigThatCannotBeSaved(t *testing.T) {
 	assert.ErrorIs(t, f.service.Disconnect(background), assert.AnError)
 }
 
+func TestRemoteDisconnect_aConfigFailureIsNotTakenForAMissingRevocation(t *testing.T) {
+	// Given a revocation and a config that both fail
+	f := newRemoteFixture(t, connected)
+	f.config.saveErr = assert.AnError
+	f.account.EXPECT().Disconnect(background).Return(domainbackup.ErrNotRevoked).Once()
+
+	// When disconnecting
+	err := f.service.Disconnect(background)
+
+	// Then it is a failure, since the config still says connected, and its text
+	// still tells about the revocation
+	require.ErrorIs(t, err, assert.AnError)
+	assert.NotErrorIs(t, err, domainbackup.ErrNotRevoked)
+	assert.ErrorContains(t, err, domainbackup.ErrNotRevoked.Error())
+}
+
 func TestRemoteDisconnect_doesNothingWhenNotConnected(t *testing.T) {
 	// Given a config without Drive, when disconnecting, then nothing is called
 	f := newRemoteFixture(t, domainconfig.GoogleDrive{})

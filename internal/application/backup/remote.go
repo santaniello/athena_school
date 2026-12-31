@@ -82,7 +82,13 @@ func (s *RemoteService) Disconnect(ctx context.Context) error {
 	if err != nil && !errors.Is(err, domainbackup.ErrNotRevoked) {
 		return err
 	}
-	return errors.Join(err, s.saveDrive(domainconfig.GoogleDrive{}))
+	saveErr := s.saveDrive(domainconfig.GoogleDrive{})
+	if saveErr != nil && err != nil {
+		// Only the text of ErrNotRevoked is kept: callers take that error for a
+		// disconnection that is otherwise complete, and this one is not.
+		return fmt.Errorf("%w (%v)", saveErr, err)
+	}
+	return errors.Join(err, saveErr)
 }
 
 // SetEnabled says whether every new backup is uploaded.

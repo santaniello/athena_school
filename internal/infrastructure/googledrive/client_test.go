@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -95,6 +96,10 @@ func TestEnsureFolder_createsItWhenMissing(t *testing.T) {
 	// Given a Drive without the folder
 	var created map[string]any
 	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == generateIDsPath {
+			writeJSON(t, w, http.StatusOK, map[string]any{"ids": []string{"new-folder"}})
+			return
+		}
 		if r.Method == http.MethodGet {
 			writeJSON(t, w, http.StatusOK, map[string]any{"files": []any{}})
 			return
@@ -109,9 +114,58 @@ func TestEnsureFolder_createsItWhenMissing(t *testing.T) {
 	// Then a marked folder is created
 	require.NoError(t, err)
 	assert.Equal(t, "new-folder", id)
+	assert.Equal(t, "new-folder", created["id"])
 	assert.Equal(t, "Mine", created["name"])
 	assert.Equal(t, folderMimeType, created["mimeType"])
 	assert.Equal(t, map[string]any{markerKey: markerValue}, created["appProperties"])
+}
+
+func TestEnsureFolder_makesOneFolderWhenTheAnswerIsLost(t *testing.T) {
+	// Given a Drive that creates the folder but whose first answer is lost
+	var mu sync.Mutex
+	folders := map[string]bool{}
+	posts := 0
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == generateIDsPath:
+			writeJSON(t, w, http.StatusOK, map[string]any{"ids": []string{"new-folder"}})
+		case r.Method == http.MethodGet:
+			writeJSON(t, w, http.StatusOK, map[string]any{"files": []any{}})
+		default:
+			mu.Lock()
+			defer mu.Unlock()
+			posts++
+			var body struct{ ID string }
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			if folders[body.ID] {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			folders[body.ID] = true
+			panic(http.ErrAbortHandler)
+		}
+	})
+
+	// When ensuring it
+	id, err := client.EnsureFolder(context.Background(), "Mine")
+
+	// Then the retry finds the same folder instead of making another
+	mu.Lock()
+	defer mu.Unlock()
+	require.NoError(t, err)
+	assert.Equal(t, "new-folder", id)
+	assert.Equal(t, map[string]bool{"new-folder": true}, folders)
+	assert.Equal(t, 2, posts)
+}
+
+func TestEnsureFolder_failsWithoutAnID(t *testing.T) {
+	// Given a Drive that gives no ID, when ensuring, then nothing is created
+	client, _, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		writeJSON(t, w, http.StatusOK, map[string]any{})
+	})
+	_, err := client.EnsureFolder(context.Background(), "Mine")
+	assert.ErrorIs(t, err, backup.ErrRemoteUnavailable)
 }
 
 func TestList_readsEveryPageSkipsStrangersAndSortsNewestFirst(t *testing.T) {
@@ -301,6 +355,24 @@ func TestUpload_givesUpWhenTheFailureLasts(t *testing.T) {
 	assert.Equal(t, maxAttempts, server.chunks)
 }
 
+func TestUpload_givesUpWhenDriveNeverAdvances(t *testing.T) {
+	// Given a Drive that answers every chunk as if it had received nothing
+	client, server := newUploadServer(t)
+	server.fault = func(w http.ResponseWriter, _ *http.Request, _ int) bool {
+		w.WriteHeader(http.StatusPermanentRedirect)
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// When uploading
+	err := client.Upload(ctx, "folder-1", backupInfo, strings.NewReader("0123456789"))
+
+	// Then it fails after a bounded number of tries instead of looping
+	assert.ErrorIs(t, err, backup.ErrRemoteUnavailable)
+	assert.Equal(t, maxAttempts, server.chunks)
+}
+
 func TestUpload_doesNotDuplicate(t *testing.T) {
 	// Given a folder that already has the backup
 	client, server := newUploadServer(t)
@@ -312,7 +384,13 @@ func TestUpload_doesNotDuplicate(t *testing.T) {
 
 	// and another file under the same name is refused
 	server.existing = []any{driveFile(backupName, "other")}
-	assert.ErrorIs(t, upload(client), backup.ErrExists)
+	assert.ErrorIs(t, upload(client), backup.ErrRemoteExists)
+	assert.Nil(t, server.metadata)
+
+	// and so is one of the same size but another content, such as a corrupt
+	// copy that could not be moved to the trash
+	server.existing = []any{driveFile(backupName, "9876543210")}
+	assert.ErrorIs(t, upload(client), backup.ErrRemoteExists)
 	assert.Nil(t, server.metadata)
 }
 

@@ -95,6 +95,10 @@ const KNOWN_ERRORS: Array<[string, string]> = [
     'google drive api is not enabled',
     'Enable the Google Drive API in your Google Cloud project, wait a minute and save the folder again.',
   ],
+  [
+    'google drive has another file with this name',
+    'Google Drive has a different file with the name of this backup. Delete that copy from the Google Drive list and send it again.',
+  ],
   ['google drive is full', 'Your Google Drive is full.'],
   [
     'google drive copy does not match the original',

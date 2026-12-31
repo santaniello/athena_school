@@ -87,6 +87,7 @@ describe('the Google Drive errors', () => {
     ['google drive folder name is invalid', 'up to 100 characters'],
     ['google drive folder was not found', 'Save the folder again'],
     ['google drive api is not enabled', 'Enable the Google Drive API'],
+    ['google drive has another file with this name', 'Delete that copy'],
     ['google drive is full', 'is full'],
     ['google drive copy does not match the original', 'does not match'],
     ['google drive could not be reached: status 503', 'Check your connection'],

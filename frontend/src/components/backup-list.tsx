@@ -9,6 +9,8 @@ interface BackupListProps {
   // place ends the accessible name of the actions, so the same backup in two
   // lists can be told apart.
   place?: string
+  // disabled blocks the actions while the list may be about to change.
+  disabled?: boolean
   onRestore: (item: BackupItem) => void
   onDelete: (item: BackupItem) => void
   extraAction?: (item: BackupItem) => ReactNode
@@ -19,6 +21,7 @@ function BackupList({
   label,
   items,
   place = '',
+  disabled = false,
   onRestore,
   onDelete,
   extraAction,
@@ -48,6 +51,7 @@ function BackupList({
               type="button"
               variant="outline"
               aria-label={`Restore backup ${item.name}${place}`}
+              disabled={disabled}
               onClick={() => onRestore(item)}
             >
               Restore
@@ -56,6 +60,7 @@ function BackupList({
               type="button"
               variant="outline"
               aria-label={`Delete backup ${item.name}${place}`}
+              disabled={disabled}
               onClick={() => onDelete(item)}
             >
               Delete

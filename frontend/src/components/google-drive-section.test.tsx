@@ -26,7 +26,12 @@ const CONNECTED = { connected: true, enabled: true, folderName: 'Mine' }
 function renderSection(status = CONNECTED, needsReconnect = false) {
   const onChanged = vi.fn().mockResolvedValue(undefined)
   render(
-    <GoogleDriveSection status={status} needsReconnect={needsReconnect} onChanged={onChanged} />,
+    <GoogleDriveSection
+      status={status}
+      needsReconnect={needsReconnect}
+      onChanged={onChanged}
+      onBusyChange={vi.fn()}
+    />,
   )
   return onChanged
 }
@@ -149,5 +154,40 @@ describe('GoogleDriveSection', () => {
     await user.click(screen.getByRole('button', { name: 'Reconnect' }))
 
     expect(ReconnectDrive).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels a pending login when the user leaves the screen', async () => {
+    const user = userEvent.setup()
+    vi.mocked(ConnectDrive).mockReturnValue(new Promise(() => {}))
+    const { unmount } = render(
+      <GoogleDriveSection
+        status={DISCONNECTED}
+        needsReconnect={false}
+        onChanged={vi.fn()}
+        onBusyChange={vi.fn()}
+      />,
+    )
+    await user.type(screen.getByLabelText('Client ID'), 'the-id')
+    await user.click(screen.getByRole('button', { name: 'Connect Google Drive' }))
+    expect(CancelDriveLogin).not.toHaveBeenCalled()
+
+    unmount()
+
+    expect(CancelDriveLogin).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels nothing when it leaves without a pending login', () => {
+    const { unmount } = render(
+      <GoogleDriveSection
+        status={CONNECTED}
+        needsReconnect={false}
+        onChanged={vi.fn()}
+        onBusyChange={vi.fn()}
+      />,
+    )
+
+    unmount()
+
+    expect(CancelDriveLogin).not.toHaveBeenCalled()
   })
 })

@@ -22,6 +22,7 @@ var (
 	ErrNotRevoked        = errors.New("google drive was disconnected but the access could not be revoked")
 	ErrInvalidFolderName = errors.New("google drive folder name is invalid")
 	ErrFolderMissing     = errors.New("google drive folder was not found")
+	ErrRemoteExists      = errors.New("google drive has another file with this name")
 	ErrRemoteAPIDisabled = errors.New("google drive api is not enabled")
 	ErrRemoteQuota       = errors.New("google drive is full")
 	ErrRemoteCorrupt     = errors.New("google drive copy does not match the original")
@@ -78,8 +79,8 @@ type RemoteStore interface {
 	EnsureFolder(ctx context.Context, name string) (id string, err error)
 	// List returns the backups in the folder, newest first.
 	List(ctx context.Context, folderID string) ([]Info, error)
-	// Upload stores a backup. One with that name and size already there is
-	// not uploaded again; one with another size is ErrExists.
+	// Upload stores a backup. The same one already there is not uploaded
+	// again; another content under that name is ErrRemoteExists.
 	Upload(ctx context.Context, folderID string, info Info, content io.Reader) error
 	// Download writes the backup called name to dst and verifies it.
 	Download(ctx context.Context, folderID, name string, dst io.Writer) error

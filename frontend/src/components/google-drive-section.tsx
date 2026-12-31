@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,13 +21,20 @@ interface GoogleDriveSectionProps {
   // onChanged reloads the status and the Drive list; it runs after every
   // action, a failed one included, since a failure can be partial.
   onChanged: () => Promise<void>
+  // onBusyChange tells when an action runs, until the list is loaded again.
+  onBusyChange: (busy: boolean) => void
 }
 
 type Pending = 'login' | 'other' | null
 
 // Connects Google Drive and holds the settings of the copy. See
 // specs/phases/phase-01-desktop-mvp/18-google-drive-backup.md.
-function GoogleDriveSection({ status, needsReconnect, onChanged }: GoogleDriveSectionProps) {
+function GoogleDriveSection({
+  status,
+  needsReconnect,
+  onChanged,
+  onBusyChange,
+}: GoogleDriveSectionProps) {
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   // null shows the stored name until the user types.
@@ -35,11 +42,23 @@ function GoogleDriveSection({ status, needsReconnect, onChanged }: GoogleDriveSe
   const [pending, setPending] = useState<Pending>(null)
   const [error, setError] = useState('')
 
+  // Leaving the screen ends a login that waits for the browser: coming back
+  // would show no way to cancel it, and refuse a new one until it times out.
+  const loginRunning = useRef(false)
+  useEffect(
+    () => () => {
+      if (loginRunning.current) void cancelDriveLogin()
+    },
+    [],
+  )
+
   const folderName = typedFolder ?? (status.folderName || DEFAULT_DRIVE_FOLDER)
 
   async function run(kind: Pending, action: () => Promise<void>): Promise<boolean> {
     setError('')
     setPending(kind)
+    onBusyChange(true)
+    loginRunning.current = kind === 'login'
     let succeeded = false
     try {
       await action()
@@ -47,8 +66,10 @@ function GoogleDriveSection({ status, needsReconnect, onChanged }: GoogleDriveSe
     } catch (err) {
       if (!isCancelled(err)) setError(backupErrorMessage(err))
     }
+    loginRunning.current = false
     await onChanged()
     setPending(null)
+    onBusyChange(false)
     return succeeded
   }
 

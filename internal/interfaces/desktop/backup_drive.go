@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"time"
 
 	domainbackup "github.com/santaniello/athena/internal/domain/backup"
 	domainconfig "github.com/santaniello/athena/internal/domain/config"
@@ -10,6 +11,9 @@ import (
 
 // errDriveLoginRunning is returned when a Google login is already waiting.
 var errDriveLoginRunning = errors.New("a google login is already running")
+
+// defaultDriveLoginWait bounds the wait for a cancelled Google login to end.
+const defaultDriveLoginWait = 30 * time.Second
 
 // driveUseCases is the use cases behind the Google Drive part of the Backup
 // section (spec 1.18).
@@ -97,7 +101,26 @@ func (a *App) CancelDriveLogin() {
 // DisconnectDrive removes the Google credentials and settings. The backups in
 // Drive are kept.
 func (a *App) DisconnectDrive() error {
-	return a.driveOperation(func(ctx context.Context) error { return a.drive.Disconnect(ctx) })
+	if a.drive == nil {
+		return errBackupUnavailable
+	}
+	return a.withoutDriveLogin(func() error {
+		return a.driveOperation(func(ctx context.Context) error { return a.drive.Disconnect(ctx) })
+	})
+}
+
+// withoutDriveLogin ends a pending login, keeps new ones out and runs erase.
+// Otherwise a consent given afterwards would bring the erased connection back.
+// A login that does not end in time fails the call and erases nothing.
+func (a *App) withoutDriveLogin(erase func() error) error {
+	ctx, cancel := context.WithTimeout(a.ctx, a.driveLoginWait)
+	defer cancel()
+	free, ok := a.driveLoginSlot.takeOver(ctx)
+	if !ok {
+		return errDriveLoginRunning
+	}
+	defer free()
+	return erase()
 }
 
 // SetDriveEnabled says whether every new backup is copied to Drive.

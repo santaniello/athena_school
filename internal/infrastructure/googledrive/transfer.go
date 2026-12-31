@@ -22,10 +22,7 @@ import (
 func (c *Client) Upload(ctx context.Context, folderID string, info backup.Info, content io.Reader) error {
 	existing, err := c.find(ctx, folderID, info.Name)
 	if err == nil {
-		if existing.Size == info.SizeBytes {
-			return nil
-		}
-		return backup.ErrExists
+		return checkSame(existing, info, content)
 	}
 	if !errors.Is(err, backup.ErrNotFound) {
 		return err
@@ -41,6 +38,23 @@ func (c *Client) Upload(ctx context.Context, folderID string, info backup.Info, 
 	}
 	if stored.SHA256 != hex.EncodeToString(hash.Sum(nil)) {
 		return errors.Join(backup.ErrRemoteCorrupt, c.trashFile(ctx, stored.ID))
+	}
+	return nil
+}
+
+// checkSame accepts a copy that is already in Drive only when it has the very
+// same content. A corrupt one that could not be moved to the trash has the
+// same size, and must not pass for a good copy.
+func checkSame(existing driveFileResource, info backup.Info, content io.Reader) error {
+	if existing.Size != info.SizeBytes {
+		return backup.ErrRemoteExists
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, content); err != nil {
+		return fmt.Errorf("googledrive: reading the backup: %w", err)
+	}
+	if existing.SHA256 != hex.EncodeToString(hash.Sum(nil)) {
+		return backup.ErrRemoteExists
 	}
 	return nil
 }
@@ -90,14 +104,15 @@ func (c *Client) sendContent(ctx context.Context, session string, total int64, c
 	return driveFileResource{}, fmt.Errorf("%w: the upload did not finish", backup.ErrRemoteUnavailable)
 }
 
-// sendChunk returns the stored file when this was the last chunk.
+// sendChunk returns the stored file when this was the last chunk. An answer
+// that takes nothing of the chunk counts as a failure, or it would loop.
 func (c *Client) sendChunk(ctx context.Context, session string, start, total int64, chunk []byte) (*driveFileResource, error) {
 	end := start + int64(len(chunk))
 	offset := start
 	failures := 0
 	for {
 		next, stored, err := c.putRange(ctx, session, fmt.Sprintf("bytes %d-%d/%d", offset, end-1, total), chunk[offset-start:])
-		if errors.Is(err, errTransient) {
+		if errors.Is(err, errTransient) || (err == nil && stored == nil && next == offset) {
 			failures++
 			if failures == maxAttempts {
 				return nil, fmt.Errorf("%w: the upload kept failing", backup.ErrRemoteUnavailable)
