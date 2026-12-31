@@ -2,12 +2,16 @@ import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NavItem } from './nav-item'
-import { NAVIGATION } from '@/lib/navigation'
+import { NAVIGATION, type NavItem as NavItemData } from '@/lib/navigation'
 
 const homeItem = NAVIGATION.find((item) => item.id === 'home')!
-// flashcards is a section whose own phase has not shipped — a stable fixture
-// for "locked item" behavior regardless of which section unlocks next.
-const lockedItem = NAVIGATION.find((item) => item.id === 'flashcards')!
+// No section is locked today, so the test makes one.
+const lockedItem: NavItemData = {
+  ...NAVIGATION.find((item) => item.id === 'home')!,
+  label: 'Future section',
+  phase: 9,
+  status: 'locked',
+}
 
 describe('NavItem', () => {
   it('calls onSelect with the item id when an unlocked item is clicked', async () => {

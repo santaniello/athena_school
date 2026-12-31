@@ -5,8 +5,6 @@ import {
   DatabaseBackup,
   FileText,
   Home,
-  Layers,
-  MessagesSquare,
   Network,
   Settings,
   Target,
@@ -14,10 +12,9 @@ import {
   User,
 } from 'lucide-react'
 
-// The full product roadmap (Phases 1-7), collapsed to the sidebar's nine
-// sections. See specs/phases/phase-01-desktop-mvp/03-home-screen.md — the
-// sidebar is built once for the whole roadmap; unbuilt sections stay
-// visible but locked instead of being added later.
+// The sections of the sidebar. See
+// specs/phases/phase-01-desktop-mvp/03-home-screen.md. A section that is not
+// built yet can be listed as locked; today there is none.
 export type AppSection =
   | 'home'
   | 'study'
@@ -25,8 +22,6 @@ export type AppSection =
   | 'quiz'
   | 'mindmap'
   | 'progress'
-  | 'flashcards'
-  | 'interview'
   | 'documentation'
   | 'backup'
   | 'profile'
@@ -103,24 +98,6 @@ export const NAVIGATION: NavItem[] = [
     group: 'primary',
     description:
       'Every study session as a topic, with its latest quiz and Arch Lab scores and a status.',
-  },
-  {
-    id: 'flashcards',
-    label: 'Flashcards',
-    icon: Layers,
-    phase: 3,
-    status: 'locked',
-    group: 'primary',
-    description: 'Spaced repetition review of what you study.',
-  },
-  {
-    id: 'interview',
-    label: 'Interview',
-    icon: MessagesSquare,
-    phase: 4,
-    status: 'locked',
-    group: 'primary',
-    description: 'Progressive mock interview with a timer and a final evaluation report.',
   },
   {
     id: 'documentation',

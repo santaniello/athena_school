@@ -30,6 +30,8 @@ The sidebar is built once, for the entire roadmap. Sections belonging to unbuilt
 | `interview` | Interview | `MessagesSquare` | Phase 4 | — | Phase 6 voice becomes a mode toggle inside this section, not a new row |
 | `settings` | Settings | `Settings` | Phase 1 ([08-settings.md](08-settings.md)) | — | pinned to sidebar footer, locked until 08 ships |
 
+**Update (2026-12-31):** `flashcards` and `interview` were removed from the sidebar, so no section is locked now. The locked state stays supported for a future section. The Interview list of the Architecture Lab is another feature and is not affected.
+
 There is no `plans` row and no plan/trial tag in the sidebar footer: the project is not being commercialized for now, so Phase 5 (`phase-05-comercializacao/`) is out of scope until that changes. If it's revived later, it slots back in as a footer nav row the same way `settings` does.
 
 Later additions that reuse this same manifest instead of new rows: Knowledge Graph (Phase 7) becomes a tab inside `knowledge`; Algorithm Mode (Phase 7) is the first entry gated by the user's profile area (IT only) rather than by phase — the manifest entry shape includes an optional `visibleIf(profile)` predicate from the start so that phase doesn't need to touch the shell.
