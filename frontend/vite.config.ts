@@ -31,8 +31,10 @@ export default defineConfig({
     // the two onboarding tests would intermittently cross 5s and fail on a
     // timeout rather than on anything being wrong. This is a ceiling for
     // detecting a genuinely stuck test, not a target, so it is set well
-    // clear of the slowest legitimate one.
-    testTimeout: 20000,
+    // clear of the slowest legitimate one. It must also stay well above
+    // asyncUtilTimeout (src/test/setup.ts), so a missing element is reported
+    // by the query that waited for it and not as a bare test timeout.
+    testTimeout: 60000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov', 'html'],
