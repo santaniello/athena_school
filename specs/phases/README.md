@@ -80,6 +80,9 @@ Payments         Paddle
 | [11-documentation.md](phase-01-desktop-mvp/11-documentation.md) | In-app manual: purpose, study sessions, Knowledge Engine |
 | [12-remove-local-login.md](phase-01-desktop-mvp/12-remove-local-login.md) | Removes local account/login — single-user install, no data was ever account-owned |
 | [13-reset-local-data.md](phase-01-desktop-mvp/13-reset-local-data.md) | Settings action to permanently clear study sessions, folders, and knowledge, live, without closing the app |
+| [16-factory-reset.md](phase-01-desktop-mvp/16-factory-reset.md) | Second reset choice in Settings that also erases the profile, the OpenRouter key and usage history, with each choice's consequences explained |
+| [17-backup.md](phase-01-desktop-mvp/17-backup.md) | Backup section that exports and restores the study content, usage and preferences, never the profile or the OpenRouter key |
+| [18-google-drive-backup.md](phase-01-desktop-mvp/18-google-drive-backup.md) | Copy of every backup in a folder of the user's Google Drive, with restore from there and the credentials in the OS keychain |
 
 ---
 
@@ -157,6 +160,10 @@ The Learn Intelligent Engine of that proposal does not exist and is not specifie
 | [02-pedagogical-state.md](phase-04-tutor/02-pedagogical-state.md) | Per-session concept state reported by the model in a hidden marker, validated in code, no extra LLM call |
 | [03-state-driven-adaptation.md](phase-04-tutor/03-state-driven-adaptation.md) | The state returns to the tutor each turn, bounded, and survives compaction |
 | [04-evidence-and-session-summary.md](phase-04-tutor/04-evidence-and-session-summary.md) | Evidence with message references and an on-demand Session progress view |
+| [05-session-materials-panel.md](phase-04-tutor/05-session-materials-panel.md) | Right-hand panel listing everything that belongs to the session |
+| [06-learning-summary-domain-and-persistence.md](phase-04-tutor/06-learning-summary-domain-and-persistence.md) | Learning summary: stored one per session, stale fingerprint, format validation, budget split |
+| [07-learning-summary-generation.md](phase-04-tutor/07-learning-summary-generation.md) | One LLM call from the conversation, tutor observations and notes; overflow folded in memory |
+| [08-learning-summary-dialog.md](phase-04-tutor/08-learning-summary-dialog.md) | Learning summary button and dialog: generate, stale, regenerate, cancel |
 
 ---
 

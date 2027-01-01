@@ -20,6 +20,51 @@ func (_m *MockStore) EXPECT() *MockStore_Expecter {
 	return &MockStore_Expecter{mock: &_m.Mock}
 }
 
+// Delete provides a mock function with no fields
+func (_m *MockStore) Delete() error {
+	ret := _m.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Delete")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func() error); ok {
+		r0 = rf()
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// MockStore_Delete_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Delete'
+type MockStore_Delete_Call struct {
+	*mock.Call
+}
+
+// Delete is a helper method to define mock.On call
+func (_e *MockStore_Expecter) Delete() *MockStore_Delete_Call {
+	return &MockStore_Delete_Call{Call: _e.mock.On("Delete")}
+}
+
+func (_c *MockStore_Delete_Call) Run(run func()) *MockStore_Delete_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockStore_Delete_Call) Return(_a0 error) *MockStore_Delete_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *MockStore_Delete_Call) RunAndReturn(run func() error) *MockStore_Delete_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Load provides a mock function with no fields
 func (_m *MockStore) Load() (profile.UserProfile, error) {
 	ret := _m.Called()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/santaniello/athena/internal/application/oplog"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
@@ -110,8 +111,34 @@ func (l *IndexLoader) BeginMutation() error {
 	return nil
 }
 
+// awaitMutationPoll is how often AwaitMutation retries the reservation.
+const awaitMutationPoll = 10 * time.Millisecond
+
+// AwaitMutation is BeginMutation for a caller that must wait its turn instead
+// of failing: the local-data and factory resets, which must not run while an
+// import is between its commit and its VectorStore reconciliation. It retries
+// until the reservation is free or ctx ends, and then returns ctx's error.
+// Callers must call EndMutation exactly once after a nil return.
+func (l *IndexLoader) AwaitMutation(ctx context.Context) error {
+	if l.opMu.TryLock() {
+		return nil
+	}
+	ticker := time.NewTicker(awaitMutationPoll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+			if l.opMu.TryLock() {
+				return nil
+			}
+		}
+	}
+}
+
 // EndMutation releases the reservation acquired by a successful
-// BeginMutation.
+// BeginMutation or AwaitMutation.
 func (l *IndexLoader) EndMutation() {
 	l.opMu.Unlock()
 }
@@ -149,6 +176,25 @@ func (l *IndexLoader) Retry(ctx context.Context) domainknowledge.IndexStatus {
 			HasSnapshot: true,
 			Issues:      previous.Issues,
 			LastError:   status.LastError,
+		}
+	}
+	l.setStatus(status)
+	return status
+}
+
+// Rebuild loads the index of a database that has just been replaced. Unlike
+// Retry it never falls back to the previous snapshot, which describes content
+// that is gone: on failure the store is emptied and the index is reported as
+// failed with no snapshot, so the UI offers a retry instead of searching it.
+func (l *IndexLoader) Rebuild(ctx context.Context) domainknowledge.IndexStatus {
+	l.opMu.Lock()
+	defer l.opMu.Unlock()
+
+	l.setStatus(domainknowledge.IndexStatus{State: domainknowledge.IndexStateLoading})
+	status := l.doReload(ctx)
+	if status.State == domainknowledge.IndexStateFailed {
+		if err := l.store.ReplaceAll(ctx, nil); err != nil {
+			l.events().Error("discarding the outdated index failed", "operation", "rebuild_index", "error", err)
 		}
 	}
 	l.setStatus(status)

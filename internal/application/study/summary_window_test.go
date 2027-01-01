@@ -131,3 +131,22 @@ func TestCompactSession_withASmallSummaryModel_foldsFewerMessagesBecauseItsSumma
 	// Then exactly one message is folded
 	require.NoError(t, err)
 }
+
+func TestModelWindow_Tokens_isTheContextLengthOfTheModelOfItsTask(t *testing.T) {
+	// Given a window over the learning summary task, whose model differs from
+	// the conversation summary one
+	resolver := domainllm.NewOverridableResolver()
+	resolver.SetOverrides(map[domainllm.TaskType]string{
+		domainllm.TaskConversationSummary: "small/model",
+		domainllm.TaskLearningSummary:     "large/model",
+	}, "")
+	contexts := llmmocks.NewMockModelContextResolver(t)
+	contexts.EXPECT().CachedContextLength("large/model").Return(200_000, true).Once()
+	window := NewModelWindow(resolver, contexts, domainllm.TaskLearningSummary)
+
+	// When asking for the window
+	tokens := window.Tokens()
+
+	// Then it is the length of the learning summary model
+	assert.Equal(t, 200_000, tokens)
+}

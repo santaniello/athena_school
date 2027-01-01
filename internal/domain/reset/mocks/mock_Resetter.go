@@ -5,6 +5,7 @@ package mocks
 import (
 	context "context"
 
+	reset "github.com/santaniello/athena/internal/domain/reset"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -21,17 +22,17 @@ func (_m *MockResetter) EXPECT() *MockResetter_Expecter {
 	return &MockResetter_Expecter{mock: &_m.Mock}
 }
 
-// Reset provides a mock function with given fields: ctx
-func (_m *MockResetter) Reset(ctx context.Context) error {
-	ret := _m.Called(ctx)
+// Reset provides a mock function with given fields: ctx, scope
+func (_m *MockResetter) Reset(ctx context.Context, scope reset.Scope) error {
+	ret := _m.Called(ctx, scope)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Reset")
 	}
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context) error); ok {
-		r0 = rf(ctx)
+	if rf, ok := ret.Get(0).(func(context.Context, reset.Scope) error); ok {
+		r0 = rf(ctx, scope)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -46,13 +47,14 @@ type MockResetter_Reset_Call struct {
 
 // Reset is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockResetter_Expecter) Reset(ctx interface{}) *MockResetter_Reset_Call {
-	return &MockResetter_Reset_Call{Call: _e.mock.On("Reset", ctx)}
+//   - scope reset.Scope
+func (_e *MockResetter_Expecter) Reset(ctx interface{}, scope interface{}) *MockResetter_Reset_Call {
+	return &MockResetter_Reset_Call{Call: _e.mock.On("Reset", ctx, scope)}
 }
 
-func (_c *MockResetter_Reset_Call) Run(run func(ctx context.Context)) *MockResetter_Reset_Call {
+func (_c *MockResetter_Reset_Call) Run(run func(ctx context.Context, scope reset.Scope)) *MockResetter_Reset_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context))
+		run(args[0].(context.Context), args[1].(reset.Scope))
 	})
 	return _c
 }
@@ -62,7 +64,7 @@ func (_c *MockResetter_Reset_Call) Return(_a0 error) *MockResetter_Reset_Call {
 	return _c
 }
 
-func (_c *MockResetter_Reset_Call) RunAndReturn(run func(context.Context) error) *MockResetter_Reset_Call {
+func (_c *MockResetter_Reset_Call) RunAndReturn(run func(context.Context, reset.Scope) error) *MockResetter_Reset_Call {
 	_c.Call.Return(run)
 	return _c
 }

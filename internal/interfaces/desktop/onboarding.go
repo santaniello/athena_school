@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"context"
+
 	domainprofile "github.com/santaniello/athena/internal/domain/profile"
 )
 
@@ -28,7 +30,12 @@ func (a *App) HasOpenRouterKey() bool {
 // specs/phases/phase-01-desktop-mvp/04-onboarding.md and
 // specs/phases/phase-01-desktop-mvp/08-settings.md.
 func (a *App) SaveOpenRouterKey(key string) error {
-	if err := a.onboarding.SaveOpenRouterKey(a.ctx, key); err != nil {
+	ctx, done := a.beginOperation()
+	defer done()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	if err := a.onboarding.SaveOpenRouterKey(ctx, key); err != nil {
 		return err
 	}
 	a.apiKeyUpdater.SetAPIKey(key)

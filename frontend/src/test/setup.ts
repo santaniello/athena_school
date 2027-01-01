@@ -20,8 +20,14 @@ installIntersectionObserverMock()
 
 // App's boot splash holds the initial view for a minimum of 1.4s (see
 // App.tsx's MIN_SPLASH_MS) before any post-auth screen appears, which
-// exceeds testing-library's default 1000ms findBy/waitFor budget.
-configure({ asyncUtilTimeout: 3000 })
+// exceeds testing-library's default 1000ms findBy/waitFor budget. The budget is
+// wall-clock time, so it also has to absorb CPU contention: the chat renders
+// its history as a low-priority transition that takes ~350ms on a free core and
+// grows with the load, and it crossed 3s when the suite shared the machine with
+// the Go race tests. Like testTimeout in vite.config.ts (kept well above this),
+// it is a ceiling for something genuinely stuck: a query that finds its element
+// returns at once, so a generous value costs passing tests nothing.
+configure({ asyncUtilTimeout: 15000 })
 
 // jsdom does not implement the Pointer Events capture API or scrollIntoView,
 // both of which Radix UI's Select relies on. Without these no-op polyfills,

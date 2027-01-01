@@ -55,6 +55,11 @@ vi.mock('../../wailsjs/go/desktop/App', () => ({
   ListSessionMindMaps: vi.fn().mockResolvedValue([]),
   ListSessionQuizzes: vi.fn().mockResolvedValue([]),
   ListSessionExercises: vi.fn().mockResolvedValue([]),
+  // The Backup screen lists the stored backups on mount.
+  ListBackups: vi.fn().mockResolvedValue([]),
+  CreateBackup: vi.fn(),
+  RestoreBackup: vi.fn(),
+  DeleteBackup: vi.fn(),
   // The Settings screen's Minimum passing score section loads this on mount.
   GetPassScore: vi.fn().mockResolvedValue(80),
   SetPassScore: vi.fn(),
@@ -391,7 +396,7 @@ describe('AppShell', () => {
     expect(screen.getByRole('heading', { name: 'Home', level: 1 })).toBeInTheDocument()
   })
 
-  it('lists every roadmap section in the sidebar', async () => {
+  it('lists every section in the sidebar, and none that is not built yet', async () => {
     // Given the app shell mounts
     renderShell()
     await screen.findByText(/Felipe\./)
@@ -405,15 +410,16 @@ describe('AppShell', () => {
       'Mind Map',
       'Progress',
       'Study Plan',
-      'Flashcards',
-      'Interview',
       'Documentation',
+      'Backup',
       'Profile',
       'Settings',
     ]) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
     }
     expect(screen.queryByRole('button', { name: /knowledge/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Flashcards' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Interview' })).not.toBeInTheDocument()
   })
 
   it('opens the real Documentation screen, not the coming-soon panel', async () => {
@@ -428,20 +434,6 @@ describe('AppShell', () => {
     // Then the manual renders, with its contents list
     expect(screen.getByRole('navigation', { name: 'Contents' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Why Athena exists' })).toBeInTheDocument()
-  })
-
-  it('opens the coming-soon panel when a locked section is selected', async () => {
-    // Given the app shell mounts
-    const user = userEvent.setup()
-    renderShell()
-    await screen.findByText(/Felipe\./)
-
-    // When selecting a locked section (Flashcards stays locked until its own spec)
-    await user.click(screen.getByRole('button', { name: 'Flashcards' }))
-
-    // Then the topbar and content reflect that section, still locked
-    expect(screen.getByRole('heading', { name: 'Flashcards', level: 1 })).toBeInTheDocument()
-    expect(screen.getByText('Planned for Phase 3')).toBeInTheDocument()
   })
 
   it('opens the Progress dashboard, not the coming-soon panel', async () => {
@@ -824,6 +816,20 @@ describe('AppShell', () => {
     // Then the OpenRouter key form appears and the profile form does not
     expect(screen.getByLabelText('OpenRouter key')).toBeInTheDocument()
     expect(screen.queryByLabelText('Assistant name')).not.toBeInTheDocument()
+  })
+
+  it('opens the real Backup screen, not the coming-soon panel, when Backup is selected', async () => {
+    // Given the app shell mounts
+    const user = userEvent.setup()
+    renderShell()
+    await screen.findByText(/Felipe\./)
+
+    // When selecting Backup
+    await user.click(screen.getByRole('button', { name: 'Backup' }))
+
+    // Then the Backup screen appears
+    expect(await screen.findByRole('button', { name: 'Create backup' })).toBeInTheDocument()
+    expect(screen.queryByText('Planned for Phase 1')).not.toBeInTheDocument()
   })
 
   it('lists Profile directly above Settings in the sidebar footer', async () => {

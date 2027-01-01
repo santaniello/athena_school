@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NAVIGATION, type AppSection } from './navigation'
 
-// The full roadmap IA from specs/phases/phase-01-desktop-mvp/03-home-screen.md
-// — built once, in this order, so later phases only flip a status flag.
+// The sidebar of specs/phases/phase-01-desktop-mvp/03-home-screen.md, in order.
 const EXPECTED_IDS: AppSection[] = [
   'home',
   'study',
@@ -11,15 +10,14 @@ const EXPECTED_IDS: AppSection[] = [
   'mindmap',
   'progress',
   'studyPlan',
-  'flashcards',
-  'interview',
   'documentation',
+  'backup',
   'profile',
   'settings',
 ]
 
 describe('NAVIGATION', () => {
-  it('has exactly one entry per roadmap section, in sidebar order', () => {
+  it('has exactly one entry per section, in sidebar order', () => {
     expect(NAVIGATION.map((item) => item.id)).toEqual(EXPECTED_IDS)
   })
 
@@ -34,18 +32,31 @@ describe('NAVIGATION', () => {
       'progress',
       'studyPlan',
       'documentation',
+      'backup',
       'profile',
       'settings',
     ])
+  })
+
+  it('lists no section that is not built yet, such as Flashcards and Interview', () => {
+    expect(NAVIGATION.filter((item) => item.status === 'locked')).toEqual([])
   })
 
   it('has no Knowledge section, since knowledge comes only from documents imported into a study session', () => {
     expect(NAVIGATION.map((item) => item.id)).not.toContain('knowledge')
   })
 
-  it('pins documentation, profile and settings to the sidebar footer group, with profile directly above settings', () => {
+  it('pins documentation, backup, profile and settings to the sidebar footer group, with profile directly above settings', () => {
     const footer = NAVIGATION.filter((item) => item.group === 'footer').map((item) => item.id)
-    expect(footer).toEqual(['documentation', 'profile', 'settings'])
+    expect(footer).toEqual(['documentation', 'backup', 'profile', 'settings'])
+  })
+
+  it('describes the backup section without promising the profile or the key', () => {
+    const item = NAVIGATION.find((entry) => entry.id === 'backup')
+    expect(item?.label).toBe('Backup')
+    expect(item?.description).toBe(
+      'Save your study content to a backup file and restore it later. Your profile and OpenRouter key are never included.',
+    )
   })
 
   it('names the challenge section Architecture Lab', () => {
@@ -63,11 +74,6 @@ describe('NAVIGATION', () => {
     expect(item?.label).toBe('Interactive Test')
     expect(item?.group).toBe('primary')
     expect(item?.description.trim()).not.toBe('')
-  })
-
-  it('gives every locked item a non-empty description for the coming-soon panel', () => {
-    const locked = NAVIGATION.filter((item) => item.status === 'locked')
-    expect(locked.every((item) => item.description.trim().length > 0)).toBe(true)
   })
 
   it('puts the mind map right after the interactive test', () => {

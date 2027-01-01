@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Athena
+Comment=Study assistant with a tutor, quizzes and architecture labs
+Exec=athena
+Icon=athena
+Terminal=false
+Categories=Education;
+StartupWMClass=athena

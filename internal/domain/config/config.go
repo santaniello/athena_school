@@ -30,6 +30,17 @@ type ModelSettings struct {
 	Embedding           string
 }
 
+// GoogleDrive is the state of the Google Drive copy of the backups. It holds no
+// credential: those live in the keychain. See
+// specs/phases/phase-01-desktop-mvp/18-google-drive-backup.md.
+type GoogleDrive struct {
+	Connected bool
+	// Enabled uploads every new backup.
+	Enabled    bool
+	FolderName string
+	FolderID   string
+}
+
 // Config is the local app configuration persisted to ~/.athena/config.yaml.
 type Config struct {
 	OpenRouterKey string
@@ -40,6 +51,8 @@ type Config struct {
 	PassScore int
 	// Logging is the optional logging section; see Logging.Effective.
 	Logging Logging
+	// GoogleDrive is never part of a backup.
+	GoogleDrive GoogleDrive
 }
 
 // Store persists the local Config.

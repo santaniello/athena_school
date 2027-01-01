@@ -4,6 +4,7 @@
 package configfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,19 +26,30 @@ func NewStore(path string) *Store {
 }
 
 type configFile struct {
-	OpenRouterKey string      `yaml:"openrouter_key"`
-	Models        modelsFile  `yaml:"models,omitempty"`
-	PassScore     int         `yaml:"pass_score,omitempty"`
-	Logging       loggingFile `yaml:"logging,omitempty"`
+	OpenRouterKey string          `yaml:"openrouter_key"`
+	Models        modelsFile      `yaml:"models,omitempty"`
+	PassScore     int             `yaml:"pass_score,omitempty"`
+	Logging       loggingFile     `yaml:"logging,omitempty"`
+	GoogleDrive   googleDriveFile `yaml:"google_drive,omitempty"`
 }
 
 // loadFile is configFile as read: the logging section stays a raw node so a
 // wrong value in it defaults that key instead of failing the whole load.
 type loadFile struct {
-	OpenRouterKey string     `yaml:"openrouter_key"`
-	Models        modelsFile `yaml:"models,omitempty"`
-	PassScore     int        `yaml:"pass_score,omitempty"`
-	Logging       yaml.Node  `yaml:"logging,omitempty"`
+	OpenRouterKey string          `yaml:"openrouter_key"`
+	Models        modelsFile      `yaml:"models,omitempty"`
+	PassScore     int             `yaml:"pass_score,omitempty"`
+	Logging       yaml.Node       `yaml:"logging,omitempty"`
+	GoogleDrive   googleDriveFile `yaml:"google_drive,omitempty"`
+}
+
+// googleDriveFile is the optional google_drive section. It has no credential
+// field on purpose: those live in the keychain.
+type googleDriveFile struct {
+	Connected  bool   `yaml:"connected,omitempty"`
+	Enabled    bool   `yaml:"enabled,omitempty"`
+	FolderName string `yaml:"folder_name,omitempty"`
+	FolderID   string `yaml:"folder_id,omitempty"`
 }
 
 // loggingFile is the optional logging section; every key is optional and a
@@ -90,6 +102,7 @@ func (s *Store) Save(cfg config.Config) error {
 			DBWaitWarnSeconds:    cfg.Logging.DBWaitWarnSeconds,
 			DBWaitTimeoutSeconds: cfg.Logging.DBWaitTimeoutSeconds,
 		},
+		GoogleDrive: googleDriveFile(cfg.GoogleDrive),
 	})
 	if err != nil {
 		return fmt.Errorf("configfile: encoding config: %w", err)
@@ -97,8 +110,45 @@ func (s *Store) Save(cfg config.Config) error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return fmt.Errorf("configfile: creating config directory: %w", err)
 	}
-	if err := os.WriteFile(s.path, data, 0o600); err != nil {
+	if err := writeFileAtomic(s.path, data); err != nil {
 		return fmt.Errorf("configfile: writing config file: %w", err)
+	}
+	return nil
+}
+
+// createTemp creates writeFileAtomic's temporary file; tests replace it to
+// make the write fail.
+var createTemp = os.CreateTemp
+
+// writeFileAtomic writes data to a temporary owner-only file next to path and
+// renames it over path only once it is complete, so a failed write leaves the
+// previous file as it was instead of truncated.
+func writeFileAtomic(path string, data []byte) (err error) {
+	tmp, err := createTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, removeIfPresent(tmp.Name()))
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Sync(); err != nil {
+		return errors.Join(err, tmp.Close())
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// removeIfPresent deletes path; a path that is already gone is not an error.
+func removeIfPresent(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
@@ -125,8 +175,9 @@ func (s *Store) Load() (config.Config, error) {
 			MindMap:             file.Models.MindMap,
 			Embedding:           file.Models.Embedding,
 		},
-		PassScore: file.PassScore,
-		Logging:   decodeLogging(&file.Logging),
+		PassScore:   file.PassScore,
+		Logging:     decodeLogging(&file.Logging),
+		GoogleDrive: config.GoogleDrive(file.GoogleDrive),
 	}, nil
 }
 

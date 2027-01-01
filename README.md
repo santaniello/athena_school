@@ -66,6 +66,51 @@ See [ADR-001](specs/decisions/ADR-001-hexagonal-architecture.md) for the full ra
 
 ## Getting Started
 
+### Installing on Linux (Debian, Ubuntu, Mint)
+
+Download `athena_<version>_amd64.deb` from the [latest release](https://github.com/santaniello/athena_school/releases) and install it with `apt`, which also pulls in the runtime libraries (`libgtk-3-0`, `libwebkit2gtk-4.1-0`) and the recommended `wmctrl`:
+
+```bash
+sudo apt install ./athena_<version>_amd64.deb
+```
+
+Athena then shows up in the applications menu, or runs as `athena`. To uninstall:
+
+```bash
+sudo apt remove athena   # or: sudo apt purge athena
+```
+
+Removing or purging the package deletes only the installed system files (`/usr/bin/athena`, the menu entry and the icon). Your data in `~/.athena/` — database, configuration with the OpenRouter key, backups and logs — is always kept; delete that folder yourself to erase it.
+
+#### Building and installing the package from source
+
+To build the `.deb` yourself and try it on your machine (needs the [Build](#build) prerequisites):
+
+1. Back up your data — the installed app uses your real `~/.athena/`:
+   ```bash
+   cp -a ~/.athena ~/.athena.bak
+   ```
+2. Build the app and package it:
+   ```bash
+   VERSION=0.0.1-test make package-linux   # creates build/bin/athena_0.0.1~test_amd64.deb
+   ```
+   A pre-release suffix becomes `~` in the package version (`0.0.1-test` → `0.0.1~test`), as Debian expects.
+3. Install it. Copy it to `/tmp` first: `apt` cannot read your home folder as its `_apt` user and would print a harmless `N: Download is performed unsandboxed as root` notice. The `./` or full path is required, otherwise `apt` searches the repositories:
+   ```bash
+   cp build/bin/athena_0.0.1~test_amd64.deb /tmp/
+   sudo apt install /tmp/athena_0.0.1~test_amd64.deb   # add --reinstall to replace the same version
+   which athena                                        # /usr/bin/athena
+   ```
+4. Open **Athena** from the applications menu (log out and back in if it does not show up yet) and check that your sessions and settings are there and that the dock shows the Athena icon.
+5. If it does not open, run `athena` in a terminal and read the full error before choosing a fix. `opening database: sqlite: applying migration: ...` is printed for any migration failure, so read what follows it. A missing column (`no column named ...`, `no such column ...`) usually means the packaged binary is older than your database, because a newer Athena already migrated it: rebuild with `make package-linux` and install again. Other causes, such as a damaged database, are not fixed by reinstalling: keep your `~/.athena.bak` copy and restore from it or from a backup in the **Backup** section.
+6. Uninstall and check your data was kept:
+   ```bash
+   sudo apt purge athena
+   which athena     # prints nothing
+   ls ~/.athena     # athena.db, config.yaml, backups... still there
+   ```
+7. Clean up: `rm -rf ~/.athena.bak build/bin/*.deb`.
+
 ### Prerequisites
 
 - [Go 1.22+](https://golang.org/dl/)
@@ -85,7 +130,13 @@ make dev             # start Wails dev server with hot reload
 
 ```bash
 make build           # produces binary in build/bin/
+make package-linux   # build, then package it as build/bin/athena_<version>_amd64.deb
+make deb             # package the binary already in build/bin/ (VERSION=1.2.3 make deb)
+make install-app     # build, package and install (or update) athena on this machine via apt
+make uninstall-app   # remove athena from this machine (keeps ~/.athena)
 ```
+
+The package is described by `build/linux/nfpm.yaml` and built with [nfpm](https://nfpm.goreleaser.com/) through `go run`, so nothing extra needs installing. `VERSION` defaults to `0.0.0-dev`. The package has no maintainer scripts, so it never touches `~/.athena/`. `make install-app` asks for your `sudo` password and installs the package as version `0.0.0~dev`, replacing any installed version, including a newer release.
 
 ### Test
 
@@ -168,7 +219,7 @@ Chat commands on any PR:
 
 ### Releases (`.github/workflows/release.yml`)
 
-Triggered only by pushing a tag matching `v*` — regular pushes and PRs never create a release. It builds `wails build` on `ubuntu-latest` and `windows-latest`, then publishes both binaries to a GitHub Release for that tag.
+Triggered only by pushing a tag matching `v*` — regular pushes and PRs never create a release. It builds `wails build` on `ubuntu-latest` and `windows-latest`, packages the Linux binary as a `.deb` (`make deb`, versioned from the tag without its `v`), then publishes everything to a GitHub Release for that tag.
 
 To cut a release:
 
@@ -177,7 +228,7 @@ git tag v0.1.0
 git push --tags
 ```
 
-This creates a GitHub Release with `athena` (Linux) and `athena.exe` (Windows) attached. macOS isn't in the build matrix yet — it needs an Apple Developer certificate for code signing, planned for a later phase.
+This creates a GitHub Release with `athena` and `athena_0.1.0_amd64.deb` (Linux) and `athena.exe` (Windows) attached. macOS isn't in the build matrix yet — it needs an Apple Developer certificate for code signing, planned for a later phase.
 
 ---
 
@@ -218,16 +269,34 @@ All user data is stored on-device at rest:
 ├── config.yaml        # OpenRouter key and optional per-feature model choices
 ├── profile.json       # User profile (name, area, level, goals)
 ├── athena.db          # SQLite (sessions, knowledge, flashcards, progress, embeddings)
+├── backups/           # Backup files made from the Backup section (never hold the profile or the key)
 └── logs/              # Structured execution logs
 ```
 
-The auth server only manages accounts and licenses. Your notes and knowledge base never leave your machine. Text leaves the machine only to reach OpenRouter for a reply, an embedding, or reformatting a note you are about to import: your study conversation, the note's own text while a Review dialog is preparing it (before anything is saved — see below), and the passages of a document while it is being embedded. Knowledge is never generated from a conversation — the only knowledge is the documents you import into a study session.
+The auth server only manages accounts and licenses. Your notes and knowledge base are stored only on your machine, unless you turn on the optional [Google Drive backup](#backups-in-google-drive-optional-linux). Otherwise, your text leaves the machine only to reach OpenRouter for a reply, an embedding, or reformatting a note you are about to import: your study conversation, the note's own text while a Review dialog is preparing it (before anything is saved — see below), and the passages of a document while it is being embedded. Knowledge is never generated from a conversation — the only knowledge is the documents you import into a study session.
 
 Embeddings live only in `athena.db` (`knowledge_chunks.embedding`, a packed float32 BLOB) — there is no separate `~/.athena/vectors/` directory. On launch, Athena loads the current chunks into an in-process, pure-Go cosine-similarity index (`internal/infrastructure/vectorstore`) in the background, so the window renders immediately behind a "Loading knowledge index..." screen instead of blocking on it; SQLite stays the single source of truth, and the in-memory index is a disposable cache rebuilt from it on every launch (and on demand via **Retry**, from the warning banner, if the initial load fails or a chunk gets isolated). See [ADR-004](specs/decisions/ADR-004-local-vector-store.md).
 
 Picking a file in the Sources panel does not import it right away: Athena reformats it into clean Markdown and shows the result, and every chunk it will create, in a Review dialog — nothing is embedded or written until you approve it there, and cancelling leaves the knowledge base untouched. Approving persists exactly the reviewed text, which is then split into chunks and embedded, and the study session that owns it is the only one that searches them. Either the formatting or the embedding call can fail independently of the import (no OpenRouter key, offline): a formatting failure falls back to your original, unformatted text instead of blocking the review; an embedding failure can still leave a file imported-but-unsearchable, reported as "imported, but not yet searchable" instead of failing, with the in-memory index picking the chunks up on the next load. See [20-import-review-and-formatting.md](specs/phases/phase-02-knowledge-engine/20-import-review-and-formatting.md).
 
 **Adding a web page.** Add in the Sources panel also takes a **Link**: Athena downloads that page directly from your computer (not through OpenRouter or any Athena server), keeps only its readable text, and sends it through the same Review dialog as a note before anything is saved — the page's text reaches OpenRouter for formatting and embedding exactly like a note's does. Addresses on your own machine or private network are refused, and pages that only render with JavaScript or sit behind a login come back empty. A link you merely paste into the chat is not read. See [21-add-link-source.md](specs/phases/phase-02-knowledge-engine/21-add-link-source.md).
+
+The **Backup** section (left menu, above Profile) saves your study content, usage history and preferences to a file in `~/.athena/backups` and restores it later. A backup never includes your profile or your OpenRouter key, and restoring never changes them: the preferences are merged into your current config, which keeps your key. **Create backup** adds a zip to the list; **Restore** asks for confirmation, first saves a safety backup of what you have now, replaces the content and reloads the app; **Delete** removes a backup file. A backup made by a newer version of Athena is refused. Backups live on the same disk as your data, so copy them elsewhere to protect against losing the disk. See [17-backup.md](specs/phases/phase-01-desktop-mvp/17-backup.md).
+
+### Backups in Google Drive (optional, Linux)
+
+The same section can copy every new backup to a folder of your Google Drive and restore straight from there. A backup is always stored locally first, so a failed upload loses nothing: **Send to Drive** tries again. Deleting a copy in Drive moves it to the trash. Whoever has access to your Google account can read the backups, which are not encrypted.
+
+You need your own Google OAuth client, once:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Google Drive API**.
+2. Configure the OAuth consent screen as **External** with only the scope `https://www.googleapis.com/auth/drive.file`.
+3. Publish it (**In production**). While it is in *Testing*, Google expires the access every 7 days. If the publish button is blocked, complete the **Branding** page first: app name, support email, and the public URLs of a home page and of a privacy policy. [The page of this repository](https://github.com/santaniello/athena_school) and its [privacy policy](https://github.com/santaniello/athena_school/blob/develop/PRIVACY.md) describe what Athena does; if Google does not accept them, use pages of your own.
+4. Create an OAuth client of type **Desktop app** and type its client ID and client secret in **Backup → Google Drive**.
+
+Keep that project: Athena only sees the files created through it, so another computer needs a client of the same project to find your backups.
+
+The client and the Google access are kept only in the system keychain (GNOME Keyring or KWallet), never in `~/.athena` or in a backup; without a keychain this feature is unavailable. To see the entry, open *Passwords and Keys* (Seahorse), or run `secret-tool lookup service athena username google-drive`. **Disconnect**, and the factory reset, revoke the access and remove the entry; the backups in Drive stay. See [18-google-drive-backup.md](specs/phases/phase-01-desktop-mvp/18-google-drive-backup.md).
 
 The models are configurable in **Settings → Models**: one per feature (study chat, conversation summary, query enrichment, note formatting, Architecture Lab, Interactive Quiz, Mind Map) plus the embedding model, each with a "Reset to default". Choices are saved immediately and apply to the next call; a missing `models:` section in `config.yaml` keeps today's defaults.
 
@@ -244,6 +313,8 @@ The **Progress** screen (sidebar) shows how you are doing in each subject you st
 The **Study Plan** screen (sidebar) is a free-form yearly plan, independent from folders, sessions and Progress. It opens on the current year; **‹** and **›** move one year, and a year without a plan offers **Create plan {year}** (nothing from other years is copied). **+ New topic** adds a topic with a title and a month range; the timeline shows one row per topic, with its status, its `done/total` subtopics and an **Overdue** badge when its end month has finished and it is neither Done nor Dropped, and a bar over its months (hatched when Dropped, outlined when overdue). Below it, the selected topic has its title, start and end months, status (Not started, In progress, Done, Dropped), an ordered subtopic checklist (check, ↑/↓, rename, remove, add) and its materials (course, book, article, video or other, with an optional `http`/`https` link that opens in your browser). Each topic can have one subtopic in progress: **Start** marks it (the previous one goes back to pending), **Stop** clears it, and its name appears inside the topic's bar on the timeline, so you see what you are studying right now. Checking the last pending subtopic asks whether to mark the topic as Done. **Delete plan** removes the year's plan with all its topics after a confirmation. The screen follows your assistant language. See [01-plan-domain-and-persistence.md](specs/phases/phase-08-study-plan/01-plan-domain-and-persistence.md), [02-study-plan-screen.md](specs/phases/phase-08-study-plan/02-study-plan-screen.md) and [03-subtopic-in-progress.md](specs/phases/phase-08-study-plan/03-subtopic-in-progress.md).
 
 In a study session, the **Session progress** button opens what the tutor observed so far: the concepts you demonstrated, the ones it only explained, your difficulties and what to review, each with the proofs (a short note, how well you did and whether you needed help) behind it. It is the tutor's estimate, shown in your assistant language, built from what the tutor already stored, with no extra model call. See [04-evidence-and-session-summary.md](specs/phases/phase-04-tutor/04-evidence-and-session-summary.md).
+
+The **Learning summary** button opens a summary of what you learned in the session so far, written by the model when you ask: the concepts learned with a short explanation, the key points and definitions, and your difficulties and gaps. It is built from the conversation and the tutor's observations; your notes attached to the session only help make the definitions accurate, so a concept that appears only in the notes is never listed. The latest summary is stored per session, and the dialog says when the session moved on since it was written so you can regenerate it. See [08-learning-summary-dialog.md](specs/phases/phase-04-tutor/08-learning-summary-dialog.md).
 
 Because a chunk is tagged with the embedding model that produced it, **changing the configured embedding model leaves every existing chunk out of the index** — a stale-model vector isn't comparable to freshly embedded queries — until its document is imported again.
 

@@ -5,6 +5,7 @@ package desktop
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -24,17 +25,25 @@ import (
 
 // App is the Wails-bound struct exposed to the frontend.
 type App struct {
-	ctx            context.Context
-	onboarding     *onboarding.Service
-	profiles       domainprofile.Store
-	config         domainconfig.Store
-	study          *study.Service
-	folder         *folder.Service
-	knowledge      *applicationknowledge.Service
-	ingest         *applicationingest.Service
-	index          *applicationknowledge.IndexLoader
-	apiKeyUpdater  domainllm.APIKeyUpdater
-	reset          *applicationreset.Service
+	ctx           context.Context
+	onboarding    *onboarding.Service
+	profiles      domainprofile.Store
+	config        domainconfig.Store
+	study         *study.Service
+	folder        *folder.Service
+	knowledge     *applicationknowledge.Service
+	ingest        *applicationingest.Service
+	index         *applicationknowledge.IndexLoader
+	apiKeyUpdater domainllm.APIKeyUpdater
+	reset         *applicationreset.Service
+	backups       backupUseCases
+	// drive is the Google Drive copy of the backups (spec 1.18).
+	drive driveUseCases
+	// driveLoginSlot lets one Google login run at a time, and be cancelled.
+	driveLoginSlot generationSlot
+	driveLoginWait time.Duration
+	// operations tracks the bindings that change local data; nil tracks nothing.
+	operations     operationGate
 	modelSettings  *settings.Service
 	exercise       *applicationexercise.AttemptService
 	generator      challengeGenerator
@@ -65,6 +74,11 @@ type App struct {
 	mindMapGeneration generationSlot
 	// challengeGeneration lets one challenge generation run at a time, and be cancelled.
 	challengeGeneration generationSlot
+	// Learning summary of the study chat (spec 4.8).
+	learningSummaries learningSummaryUseCases
+	// learningSummaryGeneration lets one learning summary generation run at a
+	// time, and be cancelled.
+	learningSummaryGeneration generationSlot
 	// emit defaults to wailsruntime.EventsEmit, which calls the standard log.Fatal (i.e.
 	// os.Exit) when a.ctx was never produced by the real Wails runtime —
 	// exactly the case in tests, which use context.Background(). Tests
@@ -83,6 +97,10 @@ type App struct {
 	// a fake to observe that ResetLocalData triggers a reload without a
 	// real Wails runtime.
 	reloadApp func(ctx context.Context)
+	// showWarning defaults to a native wailsruntime.MessageDialog, which has
+	// the same real-runtime requirement as emit above, and returns once the
+	// user closes it. Tests override it with a fake.
+	showWarning func(ctx context.Context, title, message string) error
 	// logger is the module-scoped logger; nil logs nothing.
 	logger *slog.Logger
 }
@@ -109,20 +127,22 @@ func NewApp(
 	options ...Option,
 ) *App {
 	app := &App{
-		onboarding:    onboardingService,
-		profiles:      profiles,
-		config:        config,
-		study:         studyService,
-		folder:        folderService,
-		knowledge:     knowledgeService,
-		ingest:        ingestService,
-		apiKeyUpdater: apiKeyUpdater,
-		index:         indexLoader,
-		reset:         resetService,
-		emit:          wailsruntime.EventsEmit,
-		openFile:      wailsruntime.OpenFileDialog,
-		saveFile:      wailsruntime.SaveFileDialog,
-		reloadApp:     wailsruntime.WindowReloadApp,
+		driveLoginWait: defaultDriveLoginWait,
+		onboarding:     onboardingService,
+		profiles:       profiles,
+		config:         config,
+		study:          studyService,
+		folder:         folderService,
+		knowledge:      knowledgeService,
+		ingest:         ingestService,
+		apiKeyUpdater:  apiKeyUpdater,
+		index:          indexLoader,
+		reset:          resetService,
+		emit:           wailsruntime.EventsEmit,
+		openFile:       wailsruntime.OpenFileDialog,
+		saveFile:       wailsruntime.SaveFileDialog,
+		reloadApp:      wailsruntime.WindowReloadApp,
+		showWarning:    showNativeWarning,
 	}
 	for _, option := range options {
 		option(app)

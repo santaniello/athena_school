@@ -471,6 +471,19 @@ var migrations = []func(*sql.DB) error{
 		url        TEXT NOT NULL,
 		created_at TEXT NOT NULL
 	)`),
+	// learning_summaries is the latest Learning summary of a study session:
+	// one row per session, replaced when generated again and deleted with it.
+	// fingerprint is the hash of the input it was written from, to tell when
+	// it is stale. See
+	// specs/phases/phase-04-tutor/06-learning-summary-domain-and-persistence.md.
+	execSQL(`CREATE TABLE IF NOT EXISTS learning_summaries (
+		session_id  TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+		content     TEXT NOT NULL,
+		model       TEXT NOT NULL,
+		language    TEXT NOT NULL,
+		fingerprint TEXT NOT NULL,
+		created_at  TEXT NOT NULL
+	)`),
 	// A subtopic has a status instead of a done flag, and a topic has at most
 	// one subtopic IN_PROGRESS. See
 	// specs/phases/phase-08-study-plan/03-subtopic-in-progress.md.

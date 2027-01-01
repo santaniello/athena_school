@@ -12,6 +12,8 @@ import { progressTabEn } from './locales/progress-tab-en'
 import { progressTabPt } from './locales/progress-tab-pt'
 import { materialsEn } from './locales/materials-en'
 import { materialsPt } from './locales/materials-pt'
+import { learningSummaryEn } from './locales/learning-summary-en'
+import { learningSummaryPt } from './locales/learning-summary-pt'
 import { studyPlanEn } from './locales/study-plan-en'
 import { studyPlanPt } from './locales/study-plan-pt'
 
@@ -28,6 +30,8 @@ export const PROGRESS_NAMESPACE = 'progress'
 export const PROGRESS_TAB_NAMESPACE = 'progressTab'
 // The Session materials panel has its own namespace and the same language switch.
 export const MATERIALS_NAMESPACE = 'materials'
+// The Learning summary dialog has its own namespace and the same language switch.
+export const LEARNING_SUMMARY_NAMESPACE = 'learningSummary'
 // The Study Plan screen has its own namespace and the same language switch.
 export const STUDY_PLAN_NAMESPACE = 'studyPlan'
 export type LabLanguage = 'en' | 'pt'
@@ -47,6 +51,7 @@ void i18n.use(initReactI18next).init({
       [PROGRESS_NAMESPACE]: progressEn,
       [PROGRESS_TAB_NAMESPACE]: progressTabEn,
       [MATERIALS_NAMESPACE]: materialsEn,
+      [LEARNING_SUMMARY_NAMESPACE]: learningSummaryEn,
       [STUDY_PLAN_NAMESPACE]: studyPlanEn,
     },
     pt: {
@@ -56,6 +61,7 @@ void i18n.use(initReactI18next).init({
       [PROGRESS_NAMESPACE]: progressPt,
       [PROGRESS_TAB_NAMESPACE]: progressTabPt,
       [MATERIALS_NAMESPACE]: materialsPt,
+      [LEARNING_SUMMARY_NAMESPACE]: learningSummaryPt,
       [STUDY_PLAN_NAMESPACE]: studyPlanPt,
     },
   },
@@ -68,6 +74,7 @@ void i18n.use(initReactI18next).init({
     PROGRESS_NAMESPACE,
     PROGRESS_TAB_NAMESPACE,
     MATERIALS_NAMESPACE,
+    LEARNING_SUMMARY_NAMESPACE,
     STUDY_PLAN_NAMESPACE,
   ],
   defaultNS: LAB_NAMESPACE,

@@ -1,8 +1,11 @@
 package knowledge
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -233,6 +236,58 @@ func TestRetry_fails_withNoPriorSnapshot_becomesFailed(t *testing.T) {
 	// Then it is still failed — there was never a snapshot to fall back to
 	assert.Equal(t, domainknowledge.IndexStateFailed, status.State)
 	assert.False(t, status.HasSnapshot)
+}
+
+func TestRebuild_publishesTheNewSnapshot(t *testing.T) {
+	// Given a loader
+	ctx := context.Background()
+	chunks := knowledgemocks.NewMockChunkRepository(t)
+	store := knowledgemocks.NewMockVectorStore(t)
+	loader := NewIndexLoader(chunks, store, domainllm.FixedEmbeddingModel(testEmbeddingModel))
+	restored := []domainknowledge.Chunk{testLoadChunk("c2")}
+	chunks.EXPECT().ListCurrent(ctx, testEmbeddingModel).RunAndReturn(
+		func(context.Context, string) (domainknowledge.ChunkLoadResult, error) {
+			assert.Equal(t, domainknowledge.IndexStatus{State: domainknowledge.IndexStateLoading}, loader.Status())
+			return domainknowledge.ChunkLoadResult{Chunks: restored}, nil
+		}).Once()
+	store.EXPECT().ReplaceAll(ctx, restored).Return(nil).Once()
+
+	// When rebuilding for a replaced database
+	status := loader.Rebuild(ctx)
+
+	// Then the new snapshot is ready and the reservation is free again
+	assert.Equal(t, domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady, HasSnapshot: true, Issues: status.Issues}, status)
+	assert.Equal(t, status, loader.Status())
+	require.NoError(t, loader.BeginMutation())
+}
+
+func TestRebuild_fails_discardsThePreviousSnapshot(t *testing.T) {
+	for name, clearErr := range map[string]error{"cleared": nil, "clearing fails too": assert.AnError} {
+		t.Run(name, func(t *testing.T) {
+			// Given an already-ready loader
+			ctx := context.Background()
+			chunks := knowledgemocks.NewMockChunkRepository(t)
+			store := knowledgemocks.NewMockVectorStore(t)
+			first := []domainknowledge.Chunk{testLoadChunk("c1")}
+			chunks.EXPECT().ListCurrent(ctx, testEmbeddingModel).Return(domainknowledge.ChunkLoadResult{Chunks: first}, nil).Once()
+			store.EXPECT().ReplaceAll(ctx, first).Return(nil).Once()
+			var logs bytes.Buffer
+			loader := NewIndexLoader(chunks, store, domainllm.FixedEmbeddingModel(testEmbeddingModel),
+				WithIndexLoaderLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+			loader.LoadInitial(ctx)
+
+			// When the rebuild for a replaced database fails
+			chunks.EXPECT().ListCurrent(ctx, testEmbeddingModel).Return(domainknowledge.ChunkLoadResult{}, errors.New("disk full")).Once()
+			store.EXPECT().ReplaceAll(ctx, []domainknowledge.Chunk(nil)).Return(clearErr).Once()
+			status := loader.Rebuild(ctx)
+
+			// Then the old content is no longer searchable nor reported as ready
+			assert.Equal(t, domainknowledge.IndexStateFailed, status.State)
+			assert.False(t, status.HasSnapshot)
+			assert.Equal(t, status, loader.Status())
+			assert.Equal(t, clearErr != nil, strings.Contains(logs.String(), "discarding the outdated index failed"))
+		})
+	}
 }
 
 func TestRetry_setsStateToLoading_whilePreservingHasSnapshot_duringTheReload(t *testing.T) {
@@ -578,4 +633,57 @@ func TestRetry_switchingBackLoadsThePreviousModelsChunksAgain(t *testing.T) {
 	// Then the previous index is back without any re-import (mock expectations
 	// verify both reloads)
 	assert.True(t, loader.Status().HasSnapshot)
+}
+
+func TestAwaitMutation_waitsForTheHeldReservation(t *testing.T) {
+	// Given a loader whose reservation is held by a mutation
+	loader := NewIndexLoader(knowledgemocks.NewMockChunkRepository(t), knowledgemocks.NewMockVectorStore(t),
+		domainllm.FixedEmbeddingModel(testEmbeddingModel))
+	require.NoError(t, loader.BeginMutation())
+	acquired := make(chan error, 1)
+
+	// When awaiting the reservation, and the mutation then ends
+	go func() { acquired <- loader.AwaitMutation(context.Background()) }()
+	select {
+	case err := <-acquired:
+		t.Fatalf("AwaitMutation returned %v while the reservation was held", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	loader.EndMutation()
+
+	// Then the wait ends with the reservation, which blocks other mutations
+	require.NoError(t, <-acquired)
+	assert.ErrorIs(t, loader.BeginMutation(), ErrIndexLoading)
+	loader.EndMutation()
+}
+
+func TestAwaitMutation_takesAFreeReservationAtOnce(t *testing.T) {
+	// Given a loader nobody holds
+	loader := NewIndexLoader(knowledgemocks.NewMockChunkRepository(t), knowledgemocks.NewMockVectorStore(t),
+		domainllm.FixedEmbeddingModel(testEmbeddingModel))
+
+	// When awaiting the reservation with a context that has already ended
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := loader.AwaitMutation(ctx)
+
+	// Then it is taken without waiting
+	require.NoError(t, err)
+	loader.EndMutation()
+}
+
+func TestAwaitMutation_givesUpWhenTheContextEnds(t *testing.T) {
+	// Given a loader whose reservation stays held
+	loader := NewIndexLoader(knowledgemocks.NewMockChunkRepository(t), knowledgemocks.NewMockVectorStore(t),
+		domainllm.FixedEmbeddingModel(testEmbeddingModel))
+	require.NoError(t, loader.BeginMutation())
+	defer loader.EndMutation()
+
+	// When awaiting it with a short deadline
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	err := loader.AwaitMutation(ctx)
+
+	// Then the deadline is reported
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }

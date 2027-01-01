@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	domainreset "github.com/santaniello/athena/internal/domain/reset"
 	domainstudy "github.com/santaniello/athena/internal/domain/study"
 )
 
@@ -227,7 +228,7 @@ func TestReset_clearsEvidence(t *testing.T) {
 	require.NoError(t, repo.Add(ctx, evidence("session-1", "mutex", 0)))
 
 	// When resetting local data
-	require.NoError(t, NewResetter(db).Reset(ctx))
+	require.NoError(t, NewResetter(db).Reset(ctx, domainreset.ScopeContent))
 
 	// Then the table is empty
 	var count int

@@ -38,6 +38,8 @@ type Client struct {
 	requestTimeout time.Duration
 	// logger records every provider call; it never sees prompts, responses or the key.
 	logger *slog.Logger
+	// calls tracks the running calls so SuspendCalls can stop them.
+	calls callTracker
 }
 
 const (
@@ -168,15 +170,20 @@ func (c *Client) Chat(ctx context.Context, req domainllm.ChatRequest) (domainllm
 	if c.key() == "" {
 		return domainllm.ChatResponse{}, domainllm.ErrAPIKeyMissing
 	}
+	callCtx, done, err := c.beginCall(ctx)
+	if err != nil {
+		return domainllm.ChatResponse{}, err
+	}
+	defer done()
 
 	model := c.models.ModelFor(req.Task)
 	call := c.startCall("chat", req.SessionID, model)
-	completion, err := c.chatCompletion(ctx, model, req.Messages, false)
+	completion, err := c.chatCompletion(callCtx, model, req.Messages, false)
 	usedFallback := false
 	if errors.Is(err, domainllm.ErrInsufficientCredits) {
 		model = call.fallback(model)
 		usedFallback = true
-		completion, err = c.chatCompletion(ctx, model, req.Messages, false)
+		completion, err = c.chatCompletion(callCtx, model, req.Messages, false)
 	}
 	if err != nil {
 		call.fail(err)
@@ -222,15 +229,20 @@ func (c *Client) ChatStream(ctx context.Context, req domainllm.ChatRequest, hand
 	if c.key() == "" {
 		return domainllm.StreamResponse{}, domainllm.ErrAPIKeyMissing
 	}
+	callCtx, done, err := c.beginCall(ctx)
+	if err != nil {
+		return domainllm.StreamResponse{}, err
+	}
+	defer done()
 
 	model := c.models.ModelFor(req.Task)
 	call := c.startCall("chat_stream", req.SessionID, model)
-	result, err := c.streamChatCompletion(ctx, model, req.Messages, handler)
+	result, err := c.streamChatCompletion(callCtx, model, req.Messages, handler)
 	usedFallback := false
 	if errors.Is(err, domainllm.ErrInsufficientCredits) {
 		model = call.fallback(model)
 		usedFallback = true
-		result, err = c.streamChatCompletion(ctx, model, req.Messages, handler)
+		result, err = c.streamChatCompletion(callCtx, model, req.Messages, handler)
 	}
 	if err != nil {
 		call.fail(err)
@@ -372,11 +384,16 @@ func (c *Client) Embeddings(ctx context.Context, req domainllm.EmbeddingRequest)
 	if c.key() == "" {
 		return domainllm.EmbeddingResponse{}, domainllm.ErrAPIKeyMissing
 	}
+	callCtx, done, err := c.beginCall(ctx)
+	if err != nil {
+		return domainllm.EmbeddingResponse{}, err
+	}
+	defer done()
 
 	model := c.models.EmbeddingModel()
 	call := c.startCall("embeddings", req.SessionID, model)
 	var decoded embeddingsResponse
-	err := c.postJSON(ctx, "/api/v1/embeddings", embeddingsRequest{
+	err = c.postJSON(callCtx, "/api/v1/embeddings", embeddingsRequest{
 		Model: model,
 		Input: req.Input,
 	}, &decoded, "embeddings")
@@ -413,11 +430,16 @@ func (c *Client) EmbeddingsBatch(ctx context.Context, req domainllm.EmbeddingBat
 	if c.key() == "" {
 		return domainllm.EmbeddingBatchResponse{}, domainllm.ErrAPIKeyMissing
 	}
+	callCtx, done, err := c.beginCall(ctx)
+	if err != nil {
+		return domainllm.EmbeddingBatchResponse{}, err
+	}
+	defer done()
 
 	model := c.models.EmbeddingModel()
 	call := c.startCall("embeddings_batch", req.SessionID, model)
 	var decoded embeddingsResponse
-	err := c.postJSON(ctx, "/api/v1/embeddings", embeddingsBatchRequest{
+	err = c.postJSON(callCtx, "/api/v1/embeddings", embeddingsBatchRequest{
 		Model: model,
 		Input: req.Inputs,
 	}, &decoded, "embeddings batch")
