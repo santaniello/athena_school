@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/santaniello/athena/internal/domain/exercise"
@@ -495,7 +496,7 @@ var migrations = []func(*sql.DB) error{
 // migrateStudyPlanSubtopicsStatus turns the done flag of a database from before
 // spec 8.3 into the status column: done becomes DONE, the rest PENDING, and no
 // subtopic starts IN_PROGRESS. A database already on status is left as is.
-func migrateStudyPlanSubtopicsStatus(db *sql.DB) error {
+func migrateStudyPlanSubtopicsStatus(db *sql.DB) (err error) {
 	has, err := hasColumn(db, "study_plan_subtopics", "done")
 	if err != nil || !has {
 		return err
@@ -504,7 +505,11 @@ func migrateStudyPlanSubtopicsStatus(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() {
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			err = errors.Join(err, fmt.Errorf("sqlite: rolling back transaction: %w", rbErr))
+		}
+	}()
 	for _, stmt := range []string{
 		`ALTER TABLE study_plan_subtopics ADD COLUMN status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'IN_PROGRESS', 'DONE'))`,
 		`UPDATE study_plan_subtopics SET status = 'DONE' WHERE done <> 0`,
