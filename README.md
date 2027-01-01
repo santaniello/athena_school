@@ -132,9 +132,11 @@ make dev             # start Wails dev server with hot reload
 make build           # produces binary in build/bin/
 make package-linux   # build, then package it as build/bin/athena_<version>_amd64.deb
 make deb             # package the binary already in build/bin/ (VERSION=1.2.3 make deb)
+make install-app     # build, package and install (or update) athena on this machine via apt
+make uninstall-app   # remove athena from this machine (keeps ~/.athena)
 ```
 
-The package is described by `build/linux/nfpm.yaml` and built with [nfpm](https://nfpm.goreleaser.com/) through `go run`, so nothing extra needs installing. `VERSION` defaults to `0.0.0-dev`. The package has no maintainer scripts, so it never touches `~/.athena/`.
+The package is described by `build/linux/nfpm.yaml` and built with [nfpm](https://nfpm.goreleaser.com/) through `go run`, so nothing extra needs installing. `VERSION` defaults to `0.0.0-dev`. The package has no maintainer scripts, so it never touches `~/.athena/`. `make install-app` asks for your `sudo` password and installs the package as version `0.0.0~dev`, replacing any installed version, including a newer release.
 
 ### Test
 

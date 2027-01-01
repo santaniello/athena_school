@@ -1,4 +1,4 @@
-.PHONY: build deb package-linux dev test lint mutation-go mutation-frontend mock install-hooks
+.PHONY: build deb package-linux install-app uninstall-app dev test lint mutation-go mutation-frontend mock install-hooks
 
 build:
 	wails build -tags webkit2_41
@@ -13,6 +13,24 @@ deb:
 
 package-linux: build
 	$(MAKE) deb
+
+LOCAL_VERSION := 0.0.0-dev
+LOCAL_DEB := athena_0.0.0~dev_amd64.deb
+
+# Builds the current code and installs it with apt, replacing whatever athena
+# version is installed: --allow-downgrades because 0.0.0~dev sorts below any
+# release, --reinstall so a second run with the same version still updates.
+# The .deb is copied to /tmp because apt's _apt user cannot read $HOME.
+install-app: build
+	VERSION=$(LOCAL_VERSION) $(MAKE) deb
+	cp build/bin/$(LOCAL_DEB) /tmp/$(LOCAL_DEB)
+	sudo apt install -y --reinstall --allow-downgrades /tmp/$(LOCAL_DEB)
+	rm -f /tmp/$(LOCAL_DEB)
+
+# Removes the athena package. Your data in ~/.athena stays: the package has
+# no maintainer scripts, so even purge only deletes the files it installed.
+uninstall-app:
+	sudo apt purge -y athena
 
 dev:
 	wails dev -tags webkit2_41
