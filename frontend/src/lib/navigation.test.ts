@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { NAVIGATION, type AppSection } from './navigation'
 
-// The full roadmap IA from specs/phases/phase-01-desktop-mvp/03-home-screen.md
-// — built once, in this order, so later phases only flip a status flag.
+// The sidebar of specs/phases/phase-01-desktop-mvp/03-home-screen.md, in order.
 const EXPECTED_IDS: AppSection[] = [
   'home',
   'study',
@@ -10,8 +9,6 @@ const EXPECTED_IDS: AppSection[] = [
   'quiz',
   'mindmap',
   'progress',
-  'flashcards',
-  'interview',
   'documentation',
   'backup',
   'profile',
@@ -19,7 +16,7 @@ const EXPECTED_IDS: AppSection[] = [
 ]
 
 describe('NAVIGATION', () => {
-  it('has exactly one entry per roadmap section, in sidebar order', () => {
+  it('has exactly one entry per section, in sidebar order', () => {
     expect(NAVIGATION.map((item) => item.id)).toEqual(EXPECTED_IDS)
   })
 
@@ -37,6 +34,10 @@ describe('NAVIGATION', () => {
       'profile',
       'settings',
     ])
+  })
+
+  it('lists no section that is not built yet, such as Flashcards and Interview', () => {
+    expect(NAVIGATION.filter((item) => item.status === 'locked')).toEqual([])
   })
 
   it('has no Knowledge section, since knowledge comes only from documents imported into a study session', () => {
@@ -71,11 +72,6 @@ describe('NAVIGATION', () => {
     expect(item?.label).toBe('Interactive Test')
     expect(item?.group).toBe('primary')
     expect(item?.description.trim()).not.toBe('')
-  })
-
-  it('gives every locked item a non-empty description for the coming-soon panel', () => {
-    const locked = NAVIGATION.filter((item) => item.status === 'locked')
-    expect(locked.every((item) => item.description.trim().length > 0)).toBe(true)
   })
 
   it('puts the mind map right after the interactive test', () => {

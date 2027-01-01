@@ -7,6 +7,8 @@ import (
 
 	backup "github.com/santaniello/athena/internal/domain/backup"
 
+	io "io"
+
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -230,6 +232,123 @@ func (_c *MockArchive_Open_Call) Return(_a0 *backup.Opened, _a1 error) *MockArch
 }
 
 func (_c *MockArchive_Open_Call) RunAndReturn(run func(string) (*backup.Opened, error)) *MockArchive_Open_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// OpenFrom provides a mock function with given fields: ctx, download
+func (_m *MockArchive) OpenFrom(ctx context.Context, download func(context.Context, io.Writer) error) (*backup.Opened, error) {
+	ret := _m.Called(ctx, download)
+
+	if len(ret) == 0 {
+		panic("no return value specified for OpenFrom")
+	}
+
+	var r0 *backup.Opened
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, func(context.Context, io.Writer) error) (*backup.Opened, error)); ok {
+		return rf(ctx, download)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, func(context.Context, io.Writer) error) *backup.Opened); ok {
+		r0 = rf(ctx, download)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*backup.Opened)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, func(context.Context, io.Writer) error) error); ok {
+		r1 = rf(ctx, download)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockArchive_OpenFrom_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'OpenFrom'
+type MockArchive_OpenFrom_Call struct {
+	*mock.Call
+}
+
+// OpenFrom is a helper method to define mock.On call
+//   - ctx context.Context
+//   - download func(context.Context , io.Writer) error
+func (_e *MockArchive_Expecter) OpenFrom(ctx interface{}, download interface{}) *MockArchive_OpenFrom_Call {
+	return &MockArchive_OpenFrom_Call{Call: _e.mock.On("OpenFrom", ctx, download)}
+}
+
+func (_c *MockArchive_OpenFrom_Call) Run(run func(ctx context.Context, download func(context.Context, io.Writer) error)) *MockArchive_OpenFrom_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(func(context.Context, io.Writer) error))
+	})
+	return _c
+}
+
+func (_c *MockArchive_OpenFrom_Call) Return(_a0 *backup.Opened, _a1 error) *MockArchive_OpenFrom_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockArchive_OpenFrom_Call) RunAndReturn(run func(context.Context, func(context.Context, io.Writer) error) (*backup.Opened, error)) *MockArchive_OpenFrom_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Read provides a mock function with given fields: name
+func (_m *MockArchive) Read(name string) (*backup.Stored, error) {
+	ret := _m.Called(name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Read")
+	}
+
+	var r0 *backup.Stored
+	var r1 error
+	if rf, ok := ret.Get(0).(func(string) (*backup.Stored, error)); ok {
+		return rf(name)
+	}
+	if rf, ok := ret.Get(0).(func(string) *backup.Stored); ok {
+		r0 = rf(name)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*backup.Stored)
+		}
+	}
+
+	if rf, ok := ret.Get(1).(func(string) error); ok {
+		r1 = rf(name)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// MockArchive_Read_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Read'
+type MockArchive_Read_Call struct {
+	*mock.Call
+}
+
+// Read is a helper method to define mock.On call
+//   - name string
+func (_e *MockArchive_Expecter) Read(name interface{}) *MockArchive_Read_Call {
+	return &MockArchive_Read_Call{Call: _e.mock.On("Read", name)}
+}
+
+func (_c *MockArchive_Read_Call) Run(run func(name string)) *MockArchive_Read_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(string))
+	})
+	return _c
+}
+
+func (_c *MockArchive_Read_Call) Return(_a0 *backup.Stored, _a1 error) *MockArchive_Read_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *MockArchive_Read_Call) RunAndReturn(run func(string) (*backup.Stored, error)) *MockArchive_Read_Call {
 	_c.Call.Return(run)
 	return _c
 }

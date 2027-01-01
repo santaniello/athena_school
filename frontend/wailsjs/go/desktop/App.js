@@ -22,6 +22,10 @@ export function CancelChallengeGeneration() {
   return window['go']['desktop']['App']['CancelChallengeGeneration']();
 }
 
+export function CancelDriveLogin() {
+  return window['go']['desktop']['App']['CancelDriveLogin']();
+}
+
 export function CancelLearningSummaryGeneration() {
   return window['go']['desktop']['App']['CancelLearningSummaryGeneration']();
 }
@@ -48,6 +52,10 @@ export function ConfirmImport(arg1, arg2, arg3) {
 
 export function ConfirmLinkImport(arg1, arg2, arg3) {
   return window['go']['desktop']['App']['ConfirmLinkImport'](arg1, arg2, arg3);
+}
+
+export function ConnectDrive(arg1) {
+  return window['go']['desktop']['App']['ConnectDrive'](arg1);
 }
 
 export function CreateBackup() {
@@ -78,6 +86,10 @@ export function DeleteCanonicalProblem(arg1) {
   return window['go']['desktop']['App']['DeleteCanonicalProblem'](arg1);
 }
 
+export function DeleteDriveBackup(arg1) {
+  return window['go']['desktop']['App']['DeleteDriveBackup'](arg1);
+}
+
 export function DeleteFolder(arg1) {
   return window['go']['desktop']['App']['DeleteFolder'](arg1);
 }
@@ -96,6 +108,10 @@ export function DeleteStudySession(arg1) {
 
 export function DiscardAttempt(arg1) {
   return window['go']['desktop']['App']['DiscardAttempt'](arg1);
+}
+
+export function DisconnectDrive() {
+  return window['go']['desktop']['App']['DisconnectDrive']();
 }
 
 export function DownloadExampleNote() {
@@ -160,6 +176,10 @@ export function GetAttemptResult(arg1) {
 
 export function GetDefense(arg1) {
   return window['go']['desktop']['App']['GetDefense'](arg1);
+}
+
+export function GetDriveStatus() {
+  return window['go']['desktop']['App']['GetDriveStatus']();
 }
 
 export function GetEvaluation(arg1) {
@@ -282,6 +302,10 @@ export function ListChallengeTopics() {
   return window['go']['desktop']['App']['ListChallengeTopics']();
 }
 
+export function ListDriveBackups() {
+  return window['go']['desktop']['App']['ListDriveBackups']();
+}
+
 export function ListFolders() {
   return window['go']['desktop']['App']['ListFolders']();
 }
@@ -354,6 +378,10 @@ export function PreviewLinkImport(arg1, arg2) {
   return window['go']['desktop']['App']['PreviewLinkImport'](arg1, arg2);
 }
 
+export function ReconnectDrive() {
+  return window['go']['desktop']['App']['ReconnectDrive']();
+}
+
 export function RegenerateMindMap(arg1) {
   return window['go']['desktop']['App']['RegenerateMindMap'](arg1);
 }
@@ -386,6 +414,10 @@ export function RestoreBackup(arg1) {
   return window['go']['desktop']['App']['RestoreBackup'](arg1);
 }
 
+export function RestoreDriveBackup(arg1) {
+  return window['go']['desktop']['App']['RestoreDriveBackup'](arg1);
+}
+
 export function ResumeStudySession(arg1) {
   return window['go']['desktop']['App']['ResumeStudySession'](arg1);
 }
@@ -412,6 +444,14 @@ export function SaveProfile(arg1) {
 
 export function SendStudyMessage(arg1, arg2, arg3, arg4) {
   return window['go']['desktop']['App']['SendStudyMessage'](arg1, arg2, arg3, arg4);
+}
+
+export function SetDriveEnabled(arg1) {
+  return window['go']['desktop']['App']['SetDriveEnabled'](arg1);
+}
+
+export function SetDriveFolder(arg1) {
+  return window['go']['desktop']['App']['SetDriveFolder'](arg1);
 }
 
 export function SetFolderArchLabEnabled(arg1, arg2) {
@@ -448,4 +488,8 @@ export function SubmitQuizAttempt(arg1, arg2) {
 
 export function UpdateProfile(arg1) {
   return window['go']['desktop']['App']['UpdateProfile'](arg1);
+}
+
+export function UploadBackupToDrive(arg1) {
+  return window['go']['desktop']['App']['UploadBackupToDrive'](arg1);
 }

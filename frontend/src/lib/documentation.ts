@@ -237,7 +237,7 @@ const DOCUMENTATION: DocSection[] = [
       {
         term: 'Backup',
         description:
-          'Save your study content, usage history and preferences to a file and restore it later; your profile and OpenRouter key are never included, and a restore keeps them as they are.',
+          'Save your study content, usage history and preferences to a file and restore it later; your profile and OpenRouter key are never included, and a restore keeps them as they are. Connect Google Drive there to keep a copy of every backup in a folder you name, and to restore from it.',
       },
       {
         term: 'Architecture Lab',

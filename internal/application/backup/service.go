@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"time"
@@ -25,6 +26,10 @@ import (
 // already replaced, so the caller must refresh whatever still shows the old
 // one; the preferences can be fixed in Settings.
 var ErrSettingsNotRestored = errors.New("backup: the content was restored but the preferences were not")
+
+// ErrNotUploaded wraps the error of a backup that was stored on this computer
+// but could not be copied to Google Drive.
+var ErrNotUploaded = errors.New("backup: stored on this computer but not uploaded")
 
 // waitTimeout bounds each wait a restore does before replacing anything: for
 // the running operations and LLM calls to return once cancelled, and for a running import to
@@ -43,6 +48,7 @@ type Ports struct {
 	Operations  OperationSuspender
 	LLM         domainllm.CallSuspender
 	Settings    SettingsApplier
+	Remote      RemoteCopies
 }
 
 // Service implements the backup use cases.
@@ -77,15 +83,25 @@ func WithClock(now func() time.Time) Option {
 	return func(s *Service) { s.now = now }
 }
 
-// Create stores a backup of the current content and preferences.
+// Create stores a backup of the current content and preferences, then uploads
+// it when the Google Drive copy is on. ErrNotUploaded means the local backup is
+// there and only the upload failed.
 func (s *Service) Create(ctx context.Context) error {
-	return s.create(ctx, false)
+	name, err := s.create(ctx, false)
+	if err != nil {
+		return err
+	}
+	if err := s.ports.Remote.UploadNew(ctx, name); err != nil {
+		return fmt.Errorf("%w: %w", ErrNotUploaded, err)
+	}
+	return nil
 }
 
-func (s *Service) create(ctx context.Context, preRestore bool) error {
+// create stores a backup on this computer and returns its name.
+func (s *Service) create(ctx context.Context, preRestore bool) (string, error) {
 	cfg, err := s.loadConfig()
 	if err != nil {
-		return fmt.Errorf("backup: reading the config: %w", err)
+		return "", fmt.Errorf("backup: reading the config: %w", err)
 	}
 	at := s.now()
 	manifest := domainbackup.Manifest{
@@ -94,12 +110,13 @@ func (s *Service) create(ctx context.Context, preRestore bool) error {
 		SchemaVersion: s.schemaVersion,
 		CreatedAt:     at,
 	}
-	err = s.ports.Archive.Create(ctx, domainbackup.NewName(at, preRestore), manifest,
+	name := domainbackup.NewName(at, preRestore)
+	err = s.ports.Archive.Create(ctx, name, manifest,
 		domainbackup.SettingsFromConfig(cfg), s.ports.Snapshotter.Snapshot)
 	if err != nil {
-		return fmt.Errorf("backup: creating the backup: %w", err)
+		return "", fmt.Errorf("backup: creating the backup: %w", err)
 	}
-	return nil
+	return name, nil
 }
 
 // loadConfig reads the stored config; a config file that does not exist yet
@@ -138,6 +155,24 @@ func (s *Service) Restore(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("backup: opening the backup: %w", err)
 	}
+	return s.restoreOpened(ctx, opened)
+}
+
+// RestoreRemote does what Restore does with the Google Drive backup called
+// name. It is downloaded, verified and unpacked before anything is stopped or
+// replaced, and it is not kept on this computer.
+func (s *Service) RestoreRemote(ctx context.Context, name string) error {
+	opened, err := s.ports.Archive.OpenFrom(ctx, func(ctx context.Context, dst io.Writer) error {
+		return s.ports.Remote.Download(ctx, name, dst)
+	})
+	if err != nil {
+		return fmt.Errorf("backup: opening the google drive backup: %w", err)
+	}
+	return s.restoreOpened(ctx, opened)
+}
+
+// restoreOpened restores an unpacked backup and closes it.
+func (s *Service) restoreOpened(ctx context.Context, opened *domainbackup.Opened) error {
 	defer s.closeOpened(opened)
 
 	if err := opened.Manifest.CheckRestorable(s.schemaVersion); err != nil {
@@ -185,7 +220,7 @@ func (s *Service) replaceContent(ctx context.Context, opened *domainbackup.Opene
 	}
 	defer s.ports.Index.EndMutation()
 
-	if err := s.create(ctx, true); err != nil {
+	if _, err := s.create(ctx, true); err != nil {
 		return fmt.Errorf("backup: saving a safety backup of the current data: %w", err)
 	}
 	if err := s.ports.Restorer.Restore(ctx, opened.DBPath); err != nil {

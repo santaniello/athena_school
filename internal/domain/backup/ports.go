@@ -1,6 +1,9 @@
 package backup
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 // Info is a stored backup as listed to the user.
 type Info struct {
@@ -22,6 +25,13 @@ type Contents struct {
 type Opened struct {
 	Contents
 	Close func() error
+}
+
+// Stored is a backup file open for reading as it is. The caller must close
+// Content.
+type Stored struct {
+	Info
+	Content io.ReadCloser
 }
 
 // Snapshotter writes a consistent copy of the live database to destPath.
@@ -48,6 +58,11 @@ type Archive interface {
 	List() ([]Info, error)
 	// Open unpacks the backup called name; the caller must Close it.
 	Open(name string) (*Opened, error)
+	// Read opens the backup file called name, to copy it somewhere else.
+	Read(name string) (*Stored, error)
+	// OpenFrom unpacks a backup that download writes, without storing it; the
+	// caller must Close it.
+	OpenFrom(ctx context.Context, download func(ctx context.Context, dst io.Writer) error) (*Opened, error)
 	// Delete removes the backup called name.
 	Delete(name string) error
 }

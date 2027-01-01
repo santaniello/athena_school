@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 var t0 = time.Date(2026, 12, 3, 10, 30, 0, 0, time.Local)
@@ -488,4 +490,24 @@ func TestRetentionCountsSegmentsAbove999(t *testing.T) {
 	if len(logFiles(t, dir)) != 0 {
 		t.Error("segment _1000 should be retained by age")
 	}
+}
+
+func TestRedaction_masksGoogleCredentials(t *testing.T) {
+	// Given Google credentials inside free text and under their usual keys
+	dir := t.TempDir()
+	root, c := New(dir, DefaultConfig(), fixed(t0))
+	Module(root, "r").Info("token ya29.a0Af_x-1 done",
+		"error", errors.New("refresh 1//0gAbc_d-9 and GOCSPX-se_cr-et failed"),
+		"client_secret", "k3", "refresh_token", "k4")
+
+	// When reading the log
+	closeLogger(t, c)
+	s := string(readFile(t, logFiles(t, dir)[0]))
+
+	// Then none is there
+	for _, bad := range []string{"ya29.", "a0Af", "0gAbc", "GOCSPX", "se_cr", `"k3"`, `"k4"`} {
+		assert.NotContains(t, s, bad)
+	}
+	assert.Contains(t, s, "done")
+	assert.Contains(t, s, "failed")
 }

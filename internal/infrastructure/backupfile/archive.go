@@ -32,6 +32,8 @@ const (
 	stagingPrefix = ".staging-"
 	tempPrefix    = ".tmp-"
 	openPrefix    = ".open-"
+	// downloadPrefix names a backup that is being downloaded to be restored.
+	downloadPrefix = ".download-"
 
 	// maxJSONBytes bounds the manifest and settings entries.
 	maxJSONBytes = 1 << 20
@@ -312,10 +314,28 @@ func readInfo(root *os.Root, entry fs.DirEntry) (info backup.Info, err error) {
 	return backup.Info{Name: entry.Name(), SizeBytes: fileInfo.Size(), Manifest: manifest}, nil
 }
 
-// Open unpacks the backup called name: its manifest and settings are read and
-// its database is extracted to a private temporary directory inside the
-// backups directory, which the returned Close removes.
-func (a *Archive) Open(name string) (opened *backup.Opened, err error) {
+// openZip opens the zip file called name in root; a missing one is ErrNotFound.
+func openZip(root *os.Root, name string) (*os.File, *zip.Reader, int64, error) {
+	file, err := root.Open(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil, 0, backup.ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, 0, fmt.Errorf("backupfile: opening %s: %w", name, err)
+	}
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return nil, nil, 0, errors.Join(fmt.Errorf("backupfile: reading %s: %w", name, err), file.Close())
+	}
+	reader, err := zip.NewReader(file, fileInfo.Size())
+	if err != nil {
+		return nil, nil, 0, errors.Join(fmt.Errorf("%w: %v", backup.ErrInvalid, err), file.Close())
+	}
+	return file, reader, fileInfo.Size(), nil
+}
+
+// openRoot opens the backups directory to look for name.
+func (a *Archive) openRoot(name string) (*os.Root, error) {
 	if !backup.ValidName(name) {
 		return nil, backup.ErrNotFound
 	}
@@ -326,25 +346,82 @@ func (a *Archive) Open(name string) (opened *backup.Opened, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("backupfile: opening the backups directory: %w", err)
 	}
-	defer func() { err = errors.Join(err, root.Close()) }()
+	return root, nil
+}
 
-	file, err := root.Open(name)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, backup.ErrNotFound
+// Read opens the backup file called name as it is stored. The caller must
+// close its Content.
+func (a *Archive) Read(name string) (stored *backup.Stored, err error) {
+	root, err := a.openRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	file, reader, size, err := openZip(root, name)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := readManifest(reader)
+	if err == nil {
+		_, err = file.Seek(0, io.SeekStart)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("backupfile: opening %s: %w", name, err)
+		return nil, errors.Join(err, file.Close())
+	}
+	return &backup.Stored{Info: backup.Info{Name: name, SizeBytes: size, Manifest: manifest}, Content: file}, nil
+}
+
+// Open unpacks the backup called name: its manifest and settings are read and
+// its database is extracted to a private temporary directory inside the
+// backups directory, which the returned Close removes.
+func (a *Archive) Open(name string) (opened *backup.Opened, err error) {
+	root, err := a.openRoot(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return a.unpack(root, name)
+}
+
+// OpenFrom unpacks the backup that download writes. The file only exists in a
+// temporary owner-only file and is removed as soon as it is unpacked, so it
+// never becomes a stored backup.
+func (a *Archive) OpenFrom(ctx context.Context, download func(ctx context.Context, dst io.Writer) error) (opened *backup.Opened, err error) {
+	if err := os.MkdirAll(a.dir, 0o700); err != nil {
+		return nil, fmt.Errorf("backupfile: creating the backups directory: %w", err)
+	}
+	root, err := os.OpenRoot(a.dir)
+	if err != nil {
+		return nil, fmt.Errorf("backupfile: opening the backups directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	suffix, err := randomSuffix()
+	if err != nil {
+		return nil, err
+	}
+	temp := downloadPrefix + suffix
+	defer func() { err = errors.Join(err, root.RemoveAll(temp)) }()
+	if err := writeDownload(ctx, root, temp, download); err != nil {
+		return nil, err
+	}
+	return a.unpack(root, temp)
+}
+
+func writeDownload(ctx context.Context, root *os.Root, name string, download func(ctx context.Context, dst io.Writer) error) (err error) {
+	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("backupfile: creating the download: %w", err)
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
+	return download(ctx, file)
+}
 
-	fileInfo, err := file.Stat()
+func (a *Archive) unpack(root *os.Root, name string) (opened *backup.Opened, err error) {
+	file, reader, _, err := openZip(root, name)
 	if err != nil {
-		return nil, fmt.Errorf("backupfile: reading %s: %w", name, err)
+		return nil, err
 	}
-	reader, err := zip.NewReader(file, fileInfo.Size())
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", backup.ErrInvalid, err)
-	}
+	defer func() { err = errors.Join(err, file.Close()) }()
 	manifest, err := readManifest(reader)
 	if err != nil {
 		return nil, err

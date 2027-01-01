@@ -13,6 +13,8 @@ export function AnswerDefenseQuestion(arg1:string,arg2:string):Promise<desktop.D
 
 export function CancelChallengeGeneration():Promise<void>;
 
+export function CancelDriveLogin():Promise<void>;
+
 export function CancelLearningSummaryGeneration():Promise<void>;
 
 export function CancelMindMapGeneration():Promise<void>;
@@ -26,6 +28,8 @@ export function CompactStudySession(arg1:string):Promise<void>;
 export function ConfirmImport(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function ConfirmLinkImport(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function ConnectDrive(arg1:desktop.DriveConnectInput):Promise<void>;
 
 export function CreateBackup():Promise<void>;
 
@@ -41,6 +45,8 @@ export function DeleteBackup(arg1:string):Promise<void>;
 
 export function DeleteCanonicalProblem(arg1:string):Promise<void>;
 
+export function DeleteDriveBackup(arg1:string):Promise<void>;
+
 export function DeleteFolder(arg1:string):Promise<void>;
 
 export function DeleteMindMap(arg1:string):Promise<void>;
@@ -50,6 +56,8 @@ export function DeleteQuiz(arg1:string):Promise<void>;
 export function DeleteStudySession(arg1:string):Promise<void>;
 
 export function DiscardAttempt(arg1:string):Promise<void>;
+
+export function DisconnectDrive():Promise<void>;
 
 export function DownloadExampleNote():Promise<string>;
 
@@ -82,6 +90,8 @@ export function GetAttempt(arg1:string):Promise<desktop.AttemptDTO>;
 export function GetAttemptResult(arg1:string):Promise<desktop.AttemptResultDTO>;
 
 export function GetDefense(arg1:string):Promise<desktop.DefenseDTO>;
+
+export function GetDriveStatus():Promise<desktop.DriveStatus>;
 
 export function GetEvaluation(arg1:string):Promise<desktop.EvaluationDTO>;
 
@@ -143,6 +153,8 @@ export function ListChallengeCatalog(arg1:desktop.CatalogFilterDTO):Promise<desk
 
 export function ListChallengeTopics():Promise<Array<string>>;
 
+export function ListDriveBackups():Promise<Array<desktop.BackupItem>>;
+
 export function ListFolders():Promise<Array<desktop.FolderResult>>;
 
 export function ListHints(arg1:string):Promise<Array<desktop.HintDTO>>;
@@ -179,6 +191,8 @@ export function PreviewImport(arg1:string,arg2:string):Promise<desktop.ImportPre
 
 export function PreviewLinkImport(arg1:string,arg2:string):Promise<desktop.ImportPreviewResult>;
 
+export function ReconnectDrive():Promise<void>;
+
 export function RegenerateMindMap(arg1:string):Promise<desktop.MindMapDTO>;
 
 export function RegisterCanonicalProblem(arg1:desktop.RegisterCanonicalProblemInputDTO):Promise<desktop.CanonicalProblemRefDTO>;
@@ -195,6 +209,8 @@ export function ResetLocalData():Promise<void>;
 
 export function RestoreBackup(arg1:string):Promise<void>;
 
+export function RestoreDriveBackup(arg1:string):Promise<void>;
+
 export function ResumeStudySession(arg1:string):Promise<desktop.StudySessionHistoryResult>;
 
 export function RetryKnowledgeIndex():Promise<desktop.IndexStatusResult>;
@@ -208,6 +224,10 @@ export function SaveOpenRouterKey(arg1:string):Promise<void>;
 export function SaveProfile(arg1:desktop.UserProfileInput):Promise<void>;
 
 export function SendStudyMessage(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function SetDriveEnabled(arg1:boolean):Promise<void>;
+
+export function SetDriveFolder(arg1:string):Promise<void>;
 
 export function SetFolderArchLabEnabled(arg1:string,arg2:boolean):Promise<void>;
 
@@ -226,3 +246,5 @@ export function SubmitAttempt(arg1:string,arg2:string,arg3:string):Promise<deskt
 export function SubmitQuizAttempt(arg1:string,arg2:Array<desktop.QuizSelectionDTO>):Promise<desktop.QuizAttemptSummaryDTO>;
 
 export function UpdateProfile(arg1:desktop.UserProfileInput):Promise<desktop.UserProfileInput>;
+
+export function UploadBackupToDrive(arg1:string):Promise<void>;

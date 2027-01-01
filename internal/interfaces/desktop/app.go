@@ -5,6 +5,7 @@ package desktop
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -36,6 +37,11 @@ type App struct {
 	apiKeyUpdater domainllm.APIKeyUpdater
 	reset         *applicationreset.Service
 	backups       backupUseCases
+	// drive is the Google Drive copy of the backups (spec 1.18).
+	drive driveUseCases
+	// driveLoginSlot lets one Google login run at a time, and be cancelled.
+	driveLoginSlot generationSlot
+	driveLoginWait time.Duration
 	// operations tracks the bindings that change local data; nil tracks nothing.
 	operations     operationGate
 	modelSettings  *settings.Service
@@ -119,21 +125,22 @@ func NewApp(
 	options ...Option,
 ) *App {
 	app := &App{
-		onboarding:    onboardingService,
-		profiles:      profiles,
-		config:        config,
-		study:         studyService,
-		folder:        folderService,
-		knowledge:     knowledgeService,
-		ingest:        ingestService,
-		apiKeyUpdater: apiKeyUpdater,
-		index:         indexLoader,
-		reset:         resetService,
-		emit:          wailsruntime.EventsEmit,
-		openFile:      wailsruntime.OpenFileDialog,
-		saveFile:      wailsruntime.SaveFileDialog,
-		reloadApp:     wailsruntime.WindowReloadApp,
-		showWarning:   showNativeWarning,
+		driveLoginWait: defaultDriveLoginWait,
+		onboarding:     onboardingService,
+		profiles:       profiles,
+		config:         config,
+		study:          studyService,
+		folder:         folderService,
+		knowledge:      knowledgeService,
+		ingest:         ingestService,
+		apiKeyUpdater:  apiKeyUpdater,
+		index:          indexLoader,
+		reset:          resetService,
+		emit:           wailsruntime.EventsEmit,
+		openFile:       wailsruntime.OpenFileDialog,
+		saveFile:       wailsruntime.SaveFileDialog,
+		reloadApp:      wailsruntime.WindowReloadApp,
+		showWarning:    showNativeWarning,
 	}
 	for _, option := range options {
 		option(app)

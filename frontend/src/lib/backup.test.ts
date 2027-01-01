@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { backupErrorMessage, formatBackupDate, formatBackupSize } from './backup'
+import {
+  backupErrorMessage,
+  formatBackupDate,
+  formatBackupSize,
+  isCancelled,
+  needsDriveReconnect,
+} from './backup'
 
 describe('formatBackupSize', () => {
   it.each([
@@ -60,5 +66,48 @@ describe('backupErrorMessage', () => {
   it('uses the generic message for anything that is not text', () => {
     expect(backupErrorMessage(undefined)).toBe('Something went wrong. Please try again.')
     expect(backupErrorMessage(42)).toBe('Something went wrong. Please try again.')
+  })
+})
+
+describe('the Google Drive errors', () => {
+  // The texts of internal/domain/backup/remote.go, internal/domain/secret and
+  // internal/interfaces/desktop/backup_drive.go.
+  it.each([
+    ['google drive is not connected', 'is not connected'],
+    ['google drive access expired or was revoked', 'Reconnect'],
+    ['google client id is invalid', '.apps.googleusercontent.com'],
+    ['google rejected the client id or client secret', 'Check both'],
+    ['google drive access was not granted', 'Allow it'],
+    ['google login timed out', 'took too long'],
+    ['a google login is already running', 'already open'],
+    [
+      'google drive was disconnected but the access could not be revoked',
+      'myaccount.google.com/permissions',
+    ],
+    ['google drive folder name is invalid', 'up to 100 characters'],
+    ['google drive folder was not found', 'Save the folder again'],
+    ['google drive api is not enabled', 'Enable the Google Drive API'],
+    ['google drive has another file with this name', 'Delete that copy'],
+    ['google drive is full', 'is full'],
+    ['google drive copy does not match the original', 'does not match'],
+    ['google drive could not be reached: status 503', 'Check your connection'],
+    ['the system keychain is not available: no dbus', 'Unlock it'],
+  ])('explains "%s"', (raw, expected) => {
+    expect(backupErrorMessage(raw)).toContain(expected)
+  })
+
+  it('says that the local backup exists when only the upload failed', () => {
+    expect(
+      backupErrorMessage('backup: stored on this computer but not uploaded: google drive is full'),
+    ).toBe(
+      'The backup was saved on this computer, but not in Google Drive. Your Google Drive is full.',
+    )
+  })
+
+  it('recognizes an expired access and a cancelled login', () => {
+    expect(needsDriveReconnect(new Error('google drive access expired or was revoked'))).toBe(true)
+    expect(needsDriveReconnect('google drive is full')).toBe(false)
+    expect(isCancelled('context canceled')).toBe(true)
+    expect(isCancelled(undefined)).toBe(false)
   })
 })

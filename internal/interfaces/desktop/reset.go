@@ -30,7 +30,7 @@ func (a *App) ResetLocalData() error {
 // erase the registration after that is logged, and running the factory
 // reset again finishes it.
 func (a *App) FactoryReset() error {
-	err := a.reset.FactoryReset(a.ctx)
+	err := a.withoutDriveLogin(func() error { return a.reset.FactoryReset(a.ctx) })
 	if err != nil && !errors.Is(err, applicationreset.ErrRegistrationNotErased) {
 		return err
 	}

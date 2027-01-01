@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"testing"
@@ -41,6 +42,7 @@ type fixture struct {
 	llm         *llmmocks.MockCallSuspender
 	operations  *backupmocks.MockOperationSuspender
 	settings    *backupmocks.MockSettingsApplier
+	remote      *backupmocks.MockRemoteCopies
 	logs        *bytes.Buffer
 	service     *backup.Service
 }
@@ -57,11 +59,12 @@ func newFixture(t *testing.T) *fixture {
 		llm:         llmmocks.NewMockCallSuspender(t),
 		operations:  backupmocks.NewMockOperationSuspender(t),
 		settings:    backupmocks.NewMockSettingsApplier(t),
+		remote:      backupmocks.NewMockRemoteCopies(t),
 		logs:        new(bytes.Buffer),
 	}
 	f.service = backup.NewService(backup.Ports{
 		Archive: f.archive, Snapshotter: f.snapshotter, Restorer: f.restorer, Config: f.config,
-		Index: f.index, Rebuilder: f.rebuilder, Operations: f.operations, LLM: f.llm, Settings: f.settings,
+		Index: f.index, Rebuilder: f.rebuilder, Operations: f.operations, LLM: f.llm, Settings: f.settings, Remote: f.remote,
 	}, appVersion, schemaVersion,
 		backup.WithClock(func() time.Time { return fixedNow }),
 		backup.WithLogger(slog.New(slog.NewTextHandler(f.logs, nil))))
@@ -115,6 +118,7 @@ func TestCreate_snapshotsTheDatabaseAndStoresItWithTheSettingsAndNoKey(t *testin
 		return writeDatabase(ctx, extractedDB)
 	}).Once()
 	f.snapshotter.EXPECT().Snapshot(context.Background(), extractedDB).Return(nil).Once()
+	f.remote.EXPECT().UploadNew(context.Background(), "athena-backup-20261215-102030.zip").Return(nil).Once()
 
 	// When creating a backup
 	err := f.service.Create(context.Background())
@@ -130,6 +134,7 @@ func TestCreate_storesEmptySettingsWhenThereIsNoConfigFileYet(t *testing.T) {
 	f.archive.EXPECT().Create(context.Background(), "athena-backup-20261215-102030.zip",
 		domainbackup.Manifest{FormatVersion: domainbackup.FormatVersion, AppVersion: appVersion, SchemaVersion: schemaVersion, CreatedAt: fixedNow},
 		domainbackup.Settings{}, isFunc()).Return(nil).Once()
+	f.remote.EXPECT().UploadNew(context.Background(), "athena-backup-20261215-102030.zip").Return(nil).Once()
 
 	// When creating a backup
 	err := f.service.Create(context.Background())
@@ -554,4 +559,73 @@ func TestRestore_logsWhenTheExtractedCopyCannotBeRemoved(t *testing.T) {
 	// Then the refusal is returned and the cleanup failure is logged
 	require.ErrorIs(t, err, domainbackup.ErrIncompatible)
 	assert.Contains(t, f.logs.String(), "removing the extracted backup failed")
+}
+
+func TestCreate_keepsTheLocalBackupWhenTheUploadFails(t *testing.T) {
+	// Given a backup that is stored but cannot be uploaded
+	f := newFixture(t)
+	f.config.EXPECT().Load().Return(domainconfig.Config{}, nil).Once()
+	f.archive.EXPECT().Create(context.Background(), "athena-backup-20261215-102030.zip",
+		domainbackup.Manifest{FormatVersion: domainbackup.FormatVersion, AppVersion: appVersion, SchemaVersion: schemaVersion, CreatedAt: fixedNow},
+		domainbackup.Settings{}, isFunc()).Return(nil).Once()
+	f.remote.EXPECT().UploadNew(context.Background(), "athena-backup-20261215-102030.zip").Return(domainbackup.ErrRemoteQuota).Once()
+
+	// When creating a backup
+	err := f.service.Create(context.Background())
+
+	// Then the error says that only the upload failed, and why; the mock
+	// archive proves the local backup was not deleted
+	require.ErrorIs(t, err, backup.ErrNotUploaded)
+	assert.ErrorIs(t, err, domainbackup.ErrRemoteQuota)
+}
+
+func TestRestoreRemote_restoresTheDownloadLikeALocalBackup(t *testing.T) {
+	// Given a backup in the remote folder
+	f := newFixture(t)
+	var events []string
+	f.remote.EXPECT().Download(context.Background(), restoreName, io.Discard).RunAndReturn(func(context.Context, string, io.Writer) error {
+		events = append(events, "download")
+		return nil
+	}).Once()
+	f.archive.EXPECT().OpenFrom(context.Background(), isDownload()).RunAndReturn(
+		func(ctx context.Context, download func(context.Context, io.Writer) error) (*domainbackup.Opened, error) {
+			require.NoError(t, download(ctx, io.Discard))
+			return &domainbackup.Opened{
+				Contents: domainbackup.Contents{Manifest: manifestOf(schemaVersion), Settings: backedUpSettings(), DBPath: extractedDB},
+				Close:    func() error { events = append(events, "close backup"); return nil },
+			}, nil
+		}).Once()
+	f.expectSuspend(&events)
+	f.expectReserve(&events)
+	f.expectSafetyBackup(&events, nil)
+	f.restorer.EXPECT().Restore(context.Background(), extractedDB).Return(nil).Once()
+	f.config.EXPECT().Load().Return(storedConfig(), nil).Once()
+	f.config.EXPECT().Save(backedUpSettings().ApplyTo(storedConfig())).Return(nil).Once()
+	f.settings.EXPECT().ApplyStored().Return(nil).Once()
+	f.rebuilder.EXPECT().Rebuild(context.Background()).Return(domainknowledge.IndexStatus{State: domainknowledge.IndexStateReady}).Once()
+
+	// When restoring it
+	err := f.service.RestoreRemote(context.Background(), restoreName)
+
+	// Then the download ended before anything was suspended, and the safety
+	// backup was not uploaded
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"download", "suspend operations", "suspend llm", "reserve index", "read config for safety backup", "safety backup",
+		"release index", "resume llm", "resume operations", "close backup",
+	}, events)
+}
+
+func TestRestoreRemote_changesNothingWhenTheDownloadFails(t *testing.T) {
+	// Given a download that fails
+	f := newFixture(t)
+	f.archive.EXPECT().OpenFrom(context.Background(), isDownload()).Return(nil, domainbackup.ErrRemoteCorrupt).Once()
+
+	// When restoring, then it fails; no other port may be called
+	err := f.service.RestoreRemote(context.Background(), restoreName)
+	assert.ErrorIs(t, err, domainbackup.ErrRemoteCorrupt)
+}
+
+func isDownload() interface{} {
+	return mock.MatchedBy(func(fn func(context.Context, io.Writer) error) bool { return fn != nil })
 }

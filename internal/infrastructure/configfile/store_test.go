@@ -1,6 +1,7 @@
 package configfile
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -389,4 +390,32 @@ func TestStore_Save_leavesNoTemporaryFileBehindWhenTheRenameFails(t *testing.T) 
 		names = append(names, entry.Name())
 	}
 	assert.ElementsMatch(t, []string{"config.yaml", "other.yaml"}, names)
+}
+
+func TestStore_roundTripsTheGoogleDriveSection(t *testing.T) {
+	// Given a config connected to Google Drive
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	store := NewStore(path)
+	want := config.GoogleDrive{Connected: true, Enabled: true, FolderName: "Athena Backups", FolderID: "folder-1"}
+
+	// When saving and loading it
+	require.NoError(t, store.Save(config.Config{OpenRouterKey: "k", GoogleDrive: want}))
+	got, err := store.Load()
+
+	// Then the section comes back as it was
+	require.NoError(t, err)
+	assert.Equal(t, want, got.GoogleDrive)
+}
+
+func TestStore_omitsTheGoogleDriveSectionWhenItIsNotUsed(t *testing.T) {
+	// Given a config without Google Drive
+	path := filepath.Join(t.TempDir(), "config.yaml")
+
+	// When saving it
+	require.NoError(t, NewStore(path).Save(config.Config{OpenRouterKey: "k"}))
+
+	// Then the file has no such section
+	data, err := fs.ReadFile(os.DirFS(filepath.Dir(path)), filepath.Base(path))
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "google_drive")
 }

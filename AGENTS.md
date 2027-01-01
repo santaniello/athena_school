@@ -73,7 +73,7 @@ interfaces/desktop  →  application  →  domain  ←  infrastructure
 - **No command injection** — never concatenate user input into shell strings; always pass arguments as separate values to `exec.Command`
 - **No shell wrapping** — never invoke subprocesses via `exec.Command("sh", "-c", userInput)`; call binaries directly with explicit args
 - **Path traversal prevention** — when building paths inside `~/.athena/`, validate that the resulting path stays within the expected directory
-- **No hardcoded secrets** — no API keys, tokens, or credentials anywhere in the code; all secrets come from `~/.athena/config.yaml` or environment variables
+- **No hardcoded secrets** — no API keys, tokens, or credentials anywhere in the code; all secrets come from the OS keychain, `~/.athena/config.yaml` or environment variables; Google credentials live only in the OS keychain (see [ADR-008](specs/decisions/ADR-008-google-drive-and-os-keychain.md))
 - **File permissions** — files written to `~/.athena/` must use permission `0600` (owner read/write only)
 - **No suppression of findings** — never use `#nosec`, `//nolint:gosec`, or any mechanism to silence security or vulnerability warnings; fix the root cause instead
 

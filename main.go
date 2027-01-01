@@ -38,6 +38,8 @@ import (
 	"github.com/santaniello/athena/internal/infrastructure/backupfile"
 	"github.com/santaniello/athena/internal/infrastructure/configfile"
 	"github.com/santaniello/athena/internal/infrastructure/exercisesource"
+	"github.com/santaniello/athena/internal/infrastructure/googledrive"
+	"github.com/santaniello/athena/internal/infrastructure/keychain"
 	"github.com/santaniello/athena/internal/infrastructure/mindmapsource"
 	"github.com/santaniello/athena/internal/infrastructure/openrouter"
 	"github.com/santaniello/athena/internal/infrastructure/profilefile"
@@ -306,16 +308,21 @@ func main() {
 	})
 	learningSummaryService.SetTracer(tracerOf("learning-summary", oplog.ExpectErrors(desktop.ExpectedLearningSummaryError)))
 
-	resetter := sqlite.NewResetter(db)
-	resetService := applicationreset.NewService(resetter, vectorStore, indexLoader, profiles, configStore, llmClient, applicationreset.WithLogger(lifecycle.module("application")))
-
 	backupsDir, err := athenahome.File("backups")
 	if err != nil {
 		lifecycle.Fatal("resolving backups directory", err)
 	}
+	backupArchive := backupfile.NewArchive(backupsDir)
+	driveAccount := googledrive.NewAccount(keychain.NewStore("google-drive"), wailsruntime.BrowserOpenURL)
+	driveService := applicationbackup.NewRemoteService(driveAccount, googledrive.NewClient(driveAccount), backupArchive, configStore)
+
+	resetter := sqlite.NewResetter(db)
+	resetService := applicationreset.NewService(resetter, vectorStore, indexLoader, profiles, configStore, llmClient,
+		applicationreset.WithLogger(lifecycle.module("application")), applicationreset.WithRemoteBackups(driveService))
+
 	operationGate := opgate.New()
 	backupService := applicationbackup.NewService(applicationbackup.Ports{
-		Archive:     backupfile.NewArchive(backupsDir),
+		Archive:     backupArchive,
 		Snapshotter: sqlite.NewSnapshotter(db),
 		Restorer:    sqlite.NewRestorer(db),
 		Config:      configStore,
@@ -324,6 +331,7 @@ func main() {
 		Operations:  operationGate,
 		LLM:         llmClient,
 		Settings:    settingsService,
+		Remote:      driveService,
 	}, buildVersion(), sqlite.SchemaVersion(), applicationbackup.WithLogger(lifecycle.module("application")))
 
 	app := desktop.NewApp(
@@ -332,6 +340,7 @@ func main() {
 		desktop.WithLogger(lifecycle.module("application")),
 		desktop.WithModelSettings(settingsService),
 		desktop.WithBackupService(backupService),
+		desktop.WithDriveService(driveService),
 		desktop.WithOperationGate(operationGate),
 		desktop.WithAttemptService(attemptService),
 		desktop.WithGenerationService(generationService),
