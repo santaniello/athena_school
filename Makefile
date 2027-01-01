@@ -20,12 +20,14 @@ LOCAL_DEB := athena_0.0.0~dev_amd64.deb
 # Builds the current code and installs it with apt, replacing whatever athena
 # version is installed: --allow-downgrades because 0.0.0~dev sorts below any
 # release, --reinstall so a second run with the same version still updates.
-# The .deb is copied to /tmp because apt's _apt user cannot read $HOME.
+# The .deb is copied to a private temp dir because apt's _apt user cannot read
+# $HOME; mode 755 lets _apt read it, and a fresh dir avoids a predictable /tmp path.
 install-app: build
 	VERSION=$(LOCAL_VERSION) $(MAKE) deb
-	cp build/bin/$(LOCAL_DEB) /tmp/$(LOCAL_DEB)
-	sudo apt install -y --reinstall --allow-downgrades /tmp/$(LOCAL_DEB)
-	rm -f /tmp/$(LOCAL_DEB)
+	dir=$$(mktemp -d) && chmod 755 "$$dir" && \
+	cp build/bin/$(LOCAL_DEB) "$$dir/$(LOCAL_DEB)" && \
+	sudo apt install -y --reinstall --allow-downgrades "$$dir/$(LOCAL_DEB)"; \
+	status=$$?; rm -rf "$$dir"; exit $$status
 
 # Removes the athena package. Your data in ~/.athena stays: the package has
 # no maintainer scripts, so even purge only deletes the files it installed.
