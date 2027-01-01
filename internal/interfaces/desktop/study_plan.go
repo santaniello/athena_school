@@ -220,7 +220,9 @@ func (a *App) CreateStudyPlan(year int) error {
 	if a.studyPlans == nil {
 		return studyPlanUnavailable()
 	}
-	return a.studyPlanResult(a.studyPlans.CreatePlan(a.ctx, year))
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.studyPlanResult(a.studyPlans.CreatePlan(ctx, year))
 }
 
 // DeleteStudyPlan deletes the plan of the year with everything in it.
@@ -228,7 +230,9 @@ func (a *App) DeleteStudyPlan(year int) error {
 	if a.studyPlans == nil {
 		return studyPlanUnavailable()
 	}
-	return a.studyPlanResult(a.studyPlans.DeletePlan(a.ctx, year))
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.studyPlanResult(a.studyPlans.DeletePlan(ctx, year))
 }
 
 // CreateStudyPlanTopic adds a topic to the plan of the year and returns its id.
@@ -236,7 +240,9 @@ func (a *App) CreateStudyPlanTopic(year int, input StudyPlanTopicInput) (string,
 	if a.studyPlans == nil {
 		return "", studyPlanUnavailable()
 	}
-	topic, err := a.studyPlans.CreateTopic(a.ctx, year, toTopicInput(input))
+	ctx, done := a.beginOperation()
+	defer done()
+	topic, err := a.studyPlans.CreateTopic(ctx, year, toTopicInput(input))
 	if err != nil {
 		return "", a.studyPlanError(err)
 	}
@@ -245,58 +251,58 @@ func (a *App) CreateStudyPlanTopic(year int, input StudyPlanTopicInput) (string,
 
 // UpdateStudyPlanTopic replaces a topic's title, months and status.
 func (a *App) UpdateStudyPlanTopic(topicID string, input StudyPlanTopicInput) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.UpdateTopic(a.ctx, ids[0], toTopicInput(input))
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.UpdateTopic(ctx, ids[0], toTopicInput(input))
 	}, topicID)
 }
 
 // DeleteStudyPlanTopic deletes a topic with its subtopics and materials.
 func (a *App) DeleteStudyPlanTopic(topicID string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.DeleteTopic(a.ctx, ids[0])
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.DeleteTopic(ctx, ids[0])
 	}, topicID)
 }
 
 // AddStudyPlanSubtopic appends a pending subtopic to the topic's checklist.
 func (a *App) AddStudyPlanSubtopic(topicID, title string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.AddSubtopic(a.ctx, ids[0], title)
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.AddSubtopic(ctx, ids[0], title)
 	}, topicID)
 }
 
 // RenameStudyPlanSubtopic replaces a subtopic's title.
 func (a *App) RenameStudyPlanSubtopic(topicID, subtopicID, title string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.RenameSubtopic(a.ctx, ids[0], ids[1], title)
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.RenameSubtopic(ctx, ids[0], ids[1], title)
 	}, topicID, subtopicID)
 }
 
 // DeleteStudyPlanSubtopic removes a subtopic from the checklist.
 func (a *App) DeleteStudyPlanSubtopic(topicID, subtopicID string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.DeleteSubtopic(a.ctx, ids[0], ids[1])
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.DeleteSubtopic(ctx, ids[0], ids[1])
 	}, topicID, subtopicID)
 }
 
 // MoveStudyPlanSubtopic moves a subtopic one place UP or DOWN.
 func (a *App) MoveStudyPlanSubtopic(topicID, subtopicID, direction string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.MoveSubtopic(a.ctx, ids[0], ids[1], domainstudyplan.Direction(direction))
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.MoveSubtopic(ctx, ids[0], ids[1], domainstudyplan.Direction(direction))
 	}, topicID, subtopicID)
 }
 
 // StartStudyPlanSubtopic makes a subtopic the topic's one in progress; the
 // previous one goes back to pending.
 func (a *App) StartStudyPlanSubtopic(topicID, subtopicID string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.StartSubtopic(a.ctx, ids[0], ids[1])
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.StartSubtopic(ctx, ids[0], ids[1])
 	}, topicID, subtopicID)
 }
 
 // StopStudyPlanSubtopic leaves the topic with no subtopic in progress.
 func (a *App) StopStudyPlanSubtopic(topicID, subtopicID string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.StopSubtopic(a.ctx, ids[0], ids[1])
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.StopSubtopic(ctx, ids[0], ids[1])
 	}, topicID, subtopicID)
 }
 
@@ -305,8 +311,8 @@ func (a *App) StopStudyPlanSubtopic(topicID, subtopicID string) error {
 // the updated topic.
 func (a *App) ToggleStudyPlanSubtopic(topicID, subtopicID string) (StudyPlanToggleResult, error) {
 	var result StudyPlanToggleResult
-	err := a.withStudyPlanIDs(func(ids []string) error {
-		suggest, err := a.studyPlans.ToggleSubtopic(a.ctx, ids[0], ids[1])
+	err := a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		suggest, err := a.studyPlans.ToggleSubtopic(ctx, ids[0], ids[1])
 		result.SuggestCompletion = suggest
 		return err
 	}, topicID, subtopicID)
@@ -319,29 +325,30 @@ func (a *App) ToggleStudyPlanSubtopic(topicID, subtopicID string) (StudyPlanTogg
 // AddStudyPlanMaterial adds a material to a topic. The link is validated by
 // the domain; an invalid one comes back as invalid_url.
 func (a *App) AddStudyPlanMaterial(topicID string, input StudyPlanMaterialInput) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		_, err := a.studyPlans.AddMaterial(a.ctx, ids[0], toMaterialInput(input))
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		_, err := a.studyPlans.AddMaterial(ctx, ids[0], toMaterialInput(input))
 		return err
 	}, topicID)
 }
 
 // UpdateStudyPlanMaterial replaces a material's kind, title and link.
 func (a *App) UpdateStudyPlanMaterial(materialID string, input StudyPlanMaterialInput) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.UpdateMaterial(a.ctx, ids[0], toMaterialInput(input))
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.UpdateMaterial(ctx, ids[0], toMaterialInput(input))
 	}, materialID)
 }
 
 // DeleteStudyPlanMaterial removes a material.
 func (a *App) DeleteStudyPlanMaterial(materialID string) error {
-	return a.withStudyPlanIDs(func(ids []string) error {
-		return a.studyPlans.DeleteMaterial(a.ctx, ids[0])
+	return a.withStudyPlanIDs(func(ctx context.Context, ids []string) error {
+		return a.studyPlans.DeleteMaterial(ctx, ids[0])
 	}, materialID)
 }
 
 // withStudyPlanIDs checks the service is wired and the ids are not blank, then
-// runs call with the trimmed ids and codes its failure.
-func (a *App) withStudyPlanIDs(call func(ids []string) error, ids ...string) error {
+// runs call with the trimmed ids, as an operation a backup restore can stop,
+// and codes its failure.
+func (a *App) withStudyPlanIDs(call func(ctx context.Context, ids []string) error, ids ...string) error {
 	if a.studyPlans == nil {
 		return studyPlanUnavailable()
 	}
@@ -349,7 +356,9 @@ func (a *App) withStudyPlanIDs(call func(ids []string) error, ids ...string) err
 	if invalid != nil {
 		return invalid
 	}
-	return a.studyPlanResult(call(trimmed))
+	ctx, done := a.beginOperation()
+	defer done()
+	return a.studyPlanResult(call(ctx, trimmed))
 }
 
 // studyPlanResult codes err, keeping a nil error nil (never a typed nil).

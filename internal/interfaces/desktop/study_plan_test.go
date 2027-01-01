@@ -5,22 +5,26 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/santaniello/athena/internal/application/opgate"
 	applicationstudyplan "github.com/santaniello/athena/internal/application/studyplan"
 	domainstudyplan "github.com/santaniello/athena/internal/domain/studyplan"
 )
 
 // fakeStudyPlan records the last call and answers with the configured values.
 type fakeStudyPlan struct {
-	view     applicationstudyplan.PlanView
-	found    bool
-	topic    domainstudyplan.Topic
-	suggest  bool
-	err      error
-	calls    []string
+	view    applicationstudyplan.PlanView
+	found   bool
+	topic   domainstudyplan.Topic
+	suggest bool
+	err     error
+	calls   []string
+	// stopped is why the context of each call was cancelled, nil when it was not.
+	stopped  []error
 	year     int
 	ids      []string
 	title    string
@@ -30,98 +34,99 @@ type fakeStudyPlan struct {
 	material domainstudyplan.Material
 }
 
-func (f *fakeStudyPlan) record(call string, ids ...string) {
+func (f *fakeStudyPlan) record(ctx context.Context, call string, ids ...string) {
+	f.stopped = append(f.stopped, context.Cause(ctx))
 	f.calls = append(f.calls, call)
 	f.ids = ids
 }
 
-func (f *fakeStudyPlan) GetPlan(_ context.Context, year int) (applicationstudyplan.PlanView, bool, error) {
-	f.record("GetPlan")
+func (f *fakeStudyPlan) GetPlan(ctx context.Context, year int) (applicationstudyplan.PlanView, bool, error) {
+	f.record(ctx, "GetPlan")
 	f.year = year
 	return f.view, f.found, f.err
 }
 
-func (f *fakeStudyPlan) CreatePlan(_ context.Context, year int) error {
-	f.record("CreatePlan")
+func (f *fakeStudyPlan) CreatePlan(ctx context.Context, year int) error {
+	f.record(ctx, "CreatePlan")
 	f.year = year
 	return f.err
 }
 
-func (f *fakeStudyPlan) DeletePlan(_ context.Context, year int) error {
-	f.record("DeletePlan")
+func (f *fakeStudyPlan) DeletePlan(ctx context.Context, year int) error {
+	f.record(ctx, "DeletePlan")
 	f.year = year
 	return f.err
 }
 
-func (f *fakeStudyPlan) CreateTopic(_ context.Context, year int, in applicationstudyplan.TopicInput) (domainstudyplan.Topic, error) {
-	f.record("CreateTopic")
+func (f *fakeStudyPlan) CreateTopic(ctx context.Context, year int, in applicationstudyplan.TopicInput) (domainstudyplan.Topic, error) {
+	f.record(ctx, "CreateTopic")
 	f.year, f.topicIn = year, in
 	return f.topic, f.err
 }
 
-func (f *fakeStudyPlan) UpdateTopic(_ context.Context, topicID string, in applicationstudyplan.TopicInput) error {
-	f.record("UpdateTopic", topicID)
+func (f *fakeStudyPlan) UpdateTopic(ctx context.Context, topicID string, in applicationstudyplan.TopicInput) error {
+	f.record(ctx, "UpdateTopic", topicID)
 	f.topicIn = in
 	return f.err
 }
 
-func (f *fakeStudyPlan) DeleteTopic(_ context.Context, topicID string) error {
-	f.record("DeleteTopic", topicID)
+func (f *fakeStudyPlan) DeleteTopic(ctx context.Context, topicID string) error {
+	f.record(ctx, "DeleteTopic", topicID)
 	return f.err
 }
 
-func (f *fakeStudyPlan) AddSubtopic(_ context.Context, topicID, title string) error {
-	f.record("AddSubtopic", topicID)
+func (f *fakeStudyPlan) AddSubtopic(ctx context.Context, topicID, title string) error {
+	f.record(ctx, "AddSubtopic", topicID)
 	f.title = title
 	return f.err
 }
 
-func (f *fakeStudyPlan) RenameSubtopic(_ context.Context, topicID, subtopicID, title string) error {
-	f.record("RenameSubtopic", topicID, subtopicID)
+func (f *fakeStudyPlan) RenameSubtopic(ctx context.Context, topicID, subtopicID, title string) error {
+	f.record(ctx, "RenameSubtopic", topicID, subtopicID)
 	f.title = title
 	return f.err
 }
 
-func (f *fakeStudyPlan) DeleteSubtopic(_ context.Context, topicID, subtopicID string) error {
-	f.record("DeleteSubtopic", topicID, subtopicID)
+func (f *fakeStudyPlan) DeleteSubtopic(ctx context.Context, topicID, subtopicID string) error {
+	f.record(ctx, "DeleteSubtopic", topicID, subtopicID)
 	return f.err
 }
 
-func (f *fakeStudyPlan) MoveSubtopic(_ context.Context, topicID, subtopicID string, direction domainstudyplan.Direction) error {
-	f.record("MoveSubtopic", topicID, subtopicID)
+func (f *fakeStudyPlan) MoveSubtopic(ctx context.Context, topicID, subtopicID string, direction domainstudyplan.Direction) error {
+	f.record(ctx, "MoveSubtopic", topicID, subtopicID)
 	f.moveDir = direction
 	return f.err
 }
 
-func (f *fakeStudyPlan) StartSubtopic(_ context.Context, topicID, subtopicID string) error {
-	f.record("StartSubtopic", topicID, subtopicID)
+func (f *fakeStudyPlan) StartSubtopic(ctx context.Context, topicID, subtopicID string) error {
+	f.record(ctx, "StartSubtopic", topicID, subtopicID)
 	return f.err
 }
 
-func (f *fakeStudyPlan) StopSubtopic(_ context.Context, topicID, subtopicID string) error {
-	f.record("StopSubtopic", topicID, subtopicID)
+func (f *fakeStudyPlan) StopSubtopic(ctx context.Context, topicID, subtopicID string) error {
+	f.record(ctx, "StopSubtopic", topicID, subtopicID)
 	return f.err
 }
 
-func (f *fakeStudyPlan) ToggleSubtopic(_ context.Context, topicID, subtopicID string) (bool, error) {
-	f.record("ToggleSubtopic", topicID, subtopicID)
+func (f *fakeStudyPlan) ToggleSubtopic(ctx context.Context, topicID, subtopicID string) (bool, error) {
+	f.record(ctx, "ToggleSubtopic", topicID, subtopicID)
 	return f.suggest, f.err
 }
 
-func (f *fakeStudyPlan) AddMaterial(_ context.Context, topicID string, in applicationstudyplan.MaterialInput) (domainstudyplan.Material, error) {
-	f.record("AddMaterial", topicID)
+func (f *fakeStudyPlan) AddMaterial(ctx context.Context, topicID string, in applicationstudyplan.MaterialInput) (domainstudyplan.Material, error) {
+	f.record(ctx, "AddMaterial", topicID)
 	f.matIn = in
 	return f.material, f.err
 }
 
-func (f *fakeStudyPlan) UpdateMaterial(_ context.Context, materialID string, in applicationstudyplan.MaterialInput) error {
-	f.record("UpdateMaterial", materialID)
+func (f *fakeStudyPlan) UpdateMaterial(ctx context.Context, materialID string, in applicationstudyplan.MaterialInput) error {
+	f.record(ctx, "UpdateMaterial", materialID)
 	f.matIn = in
 	return f.err
 }
 
-func (f *fakeStudyPlan) DeleteMaterial(_ context.Context, materialID string) error {
-	f.record("DeleteMaterial", materialID)
+func (f *fakeStudyPlan) DeleteMaterial(ctx context.Context, materialID string) error {
+	f.record(ctx, "DeleteMaterial", materialID)
 	return f.err
 }
 
@@ -397,5 +402,57 @@ func TestStudyPlanBindings_withoutTheServiceAreUnavailable(t *testing.T) {
 		app.DeleteStudyPlanMaterial("m1"),
 	} {
 		assert.Equal(t, "unavailable", studyPlanCode(t, err))
+	}
+}
+
+// studyPlanWrites calls every binding that changes the study plan.
+func studyPlanWrites(app *App) map[string]func() error {
+	return map[string]func() error{
+		"CreatePlan":     func() error { return app.CreateStudyPlan(2026) },
+		"DeletePlan":     func() error { return app.DeleteStudyPlan(2026) },
+		"CreateTopic":    func() error { _, err := app.CreateStudyPlanTopic(2026, StudyPlanTopicInput{}); return err },
+		"UpdateTopic":    func() error { return app.UpdateStudyPlanTopic("t1", StudyPlanTopicInput{}) },
+		"DeleteTopic":    func() error { return app.DeleteStudyPlanTopic("t1") },
+		"AddSubtopic":    func() error { return app.AddStudyPlanSubtopic("t1", "Pods") },
+		"RenameSubtopic": func() error { return app.RenameStudyPlanSubtopic("t1", "s1", "Pods") },
+		"DeleteSubtopic": func() error { return app.DeleteStudyPlanSubtopic("t1", "s1") },
+		"MoveSubtopic":   func() error { return app.MoveStudyPlanSubtopic("t1", "s1", "UP") },
+		"StartSubtopic":  func() error { return app.StartStudyPlanSubtopic("t1", "s1") },
+		"StopSubtopic":   func() error { return app.StopStudyPlanSubtopic("t1", "s1") },
+		"ToggleSubtopic": func() error { _, err := app.ToggleStudyPlanSubtopic("t1", "s1"); return err },
+		"AddMaterial":    func() error { return app.AddStudyPlanMaterial("t1", StudyPlanMaterialInput{}) },
+		"UpdateMaterial": func() error { return app.UpdateStudyPlanMaterial("m1", StudyPlanMaterialInput{}) },
+		"DeleteMaterial": func() error { return app.DeleteStudyPlanMaterial("m1") },
+	}
+}
+
+func TestStudyPlanWrites_runThroughTheOperationGate(t *testing.T) {
+	for name := range studyPlanWrites(nil) {
+		t.Run(name, func(t *testing.T) {
+			// Given a gate suspended by a backup restore
+			gate := opgate.New()
+			resume, err := gate.SuspendOperations(context.Background())
+			require.NoError(t, err)
+			fake := &fakeStudyPlan{}
+			app := NewApp(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, WithStudyPlanService(fake), WithOperationGate(gate))
+			app.ctx = context.Background()
+			write := studyPlanWrites(app)[name]
+
+			// When the binding is called during the restore and after it
+			require.NoError(t, write())
+			resume()
+			require.NoError(t, write())
+
+			// Then only the call made during the restore was stopped
+			require.Equal(t, []string{name, name}, fake.calls)
+			require.ErrorIs(t, fake.stopped[0], opgate.ErrSuspended)
+			require.NoError(t, fake.stopped[1])
+
+			// And the finished one does not hold the next restore
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			_, err = gate.SuspendOperations(ctx)
+			assert.NoError(t, err)
+		})
 	}
 }
