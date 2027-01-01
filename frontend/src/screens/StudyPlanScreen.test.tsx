@@ -917,7 +917,7 @@ describe('StudyPlanScreen', () => {
       expect(detail().getByRole('combobox', { name: 'Status' })).toBeEnabled()
     })
 
-    it('leaves the title as typed when leaving it while another save is on its way', async () => {
+    it('leaves the title as typed until the save on its way finishes', async () => {
       const saving = deferred<void>()
       vi.mocked(updateStudyPlanTopic).mockReturnValueOnce(saving.promise)
       const user = await renderScreen()
@@ -931,7 +931,104 @@ describe('StudyPlanScreen', () => {
       expect(updateStudyPlanTopic).toHaveBeenCalledTimes(1)
       expect(title).toHaveValue('KubernetesX Y ')
       await act(async () => saving.resolve())
-      expect(title).toHaveValue('KubernetesX Y ')
+      expect(title).toHaveValue('KubernetesX Y')
+    })
+
+    it('saves a title left while another save was on its way, once that save finishes', async () => {
+      const saving = deferred<void>()
+      vi.mocked(updateStudyPlanTopic).mockReturnValueOnce(saving.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const title = detail().getByRole('textbox', { name: 'Topic' })
+
+      await choose(user, detail().getByRole('combobox', { name: 'Status' }), 'Done')
+      await user.type(title, 'X ')
+      await user.tab()
+      expect(updateStudyPlanTopic).toHaveBeenCalledTimes(1)
+      await act(async () => saving.resolve())
+
+      expect(updateStudyPlanTopic).toHaveBeenCalledTimes(2)
+      expect(updateStudyPlanTopic).toHaveBeenLastCalledWith('t1', {
+        title: 'KubernetesX',
+        startMonth: 2,
+        endMonth: 4,
+        status: 'DONE',
+      })
+      expect(title).toHaveValue('KubernetesX')
+      expect(detail().getByRole('combobox', { name: 'Status' })).toBeEnabled()
+    })
+
+    it('saves a title put back to the old one while the new one was being saved', async () => {
+      const saving = deferred<void>()
+      vi.mocked(updateStudyPlanTopic).mockReturnValueOnce(saving.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.type(detail().getByRole('textbox', { name: 'Topic' }), 'X{Enter}{Backspace}')
+      await user.tab()
+      await act(async () => saving.resolve())
+
+      expect(vi.mocked(updateStudyPlanTopic).mock.calls.map(([, input]) => input.title)).toEqual([
+        'KubernetesX',
+        'Kubernetes',
+      ])
+    })
+
+    it('saves the title once when Enter is followed by leaving the field', async () => {
+      const saving = deferred<void>()
+      vi.mocked(updateStudyPlanTopic).mockReturnValueOnce(saving.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await user.type(detail().getByRole('textbox', { name: 'Topic' }), 'X{Enter}')
+      await user.tab()
+      await act(async () => saving.resolve())
+
+      expect(updateStudyPlanTopic).toHaveBeenCalledTimes(1)
+    })
+
+    it('saves the waiting title without the change that failed, and keeps its error', async () => {
+      const saving = deferred<void>()
+      vi.mocked(updateStudyPlanTopic).mockReturnValueOnce(saving.promise)
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+
+      await choose(user, detail().getByRole('combobox', { name: 'Status' }), 'Done')
+      await user.type(detail().getByRole('textbox', { name: 'Topic' }), 'X')
+      await user.tab()
+      await act(async () => saving.reject('{"code":"internal","message":"x"}'))
+
+      expect(updateStudyPlanTopic).toHaveBeenLastCalledWith('t1', {
+        title: 'KubernetesX',
+        startMonth: 2,
+        endMonth: 4,
+        status: 'IN_PROGRESS',
+      })
+      expect(detail().getByRole('alert')).toBeInTheDocument()
+    })
+
+    it('holds the editors until the newest read when a subtopic change reads the plan meanwhile', async () => {
+      const user = await renderScreen()
+      await screen.findByRole('button', { name: /Kubernetes/ })
+      const afterTopic = deferred<StudyPlan>()
+      const afterSubtopic = deferred<StudyPlan>()
+      vi.mocked(getStudyPlan)
+        .mockReturnValueOnce(afterTopic.promise)
+        .mockReturnValueOnce(afterSubtopic.promise)
+
+      await choose(user, detail().getByRole('combobox', { name: 'Start' }), 'Mar')
+      await user.click(detail().getByRole('checkbox', { name: 'Helm' }))
+      await act(async () => afterTopic.resolve(planOf(YEAR, [KUBERNETES])))
+
+      // The topic's own read was replaced by a newer one: still the old months.
+      expect(detail().getByRole('combobox', { name: 'Status' })).toBeDisabled()
+      await act(async () => afterSubtopic.resolve(planOf(YEAR, [{ ...KUBERNETES, startMonth: 3 }])))
+      expect(detail().getByRole('combobox', { name: 'Status' })).toBeEnabled()
+      await choose(user, detail().getByRole('combobox', { name: 'Status' }), 'Done')
+      expect(updateStudyPlanTopic).toHaveBeenLastCalledWith(
+        't1',
+        expect.objectContaining({ startMonth: 3, status: 'DONE' }),
+      )
     })
 
     it('sends the title on screen along with a status change', async () => {
@@ -1414,6 +1511,21 @@ describe('StudyPlanScreen', () => {
     await user.click(await screen.findByRole('button', { name: `Create plan ${YEAR}` }))
     await user.click(screen.getByRole('button', { name: 'Next year' }))
     await screen.findByRole('button', { name: `Create plan ${YEAR + 1}` })
+    await act(async () => creating.reject('{"code":"plan_exists","message":"x"}'))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('leaves an old failure off the screen when the user comes back to its year', async () => {
+    const creating = deferred<void>()
+    vi.mocked(getStudyPlan).mockImplementation((year) => Promise.resolve(noPlan(year)))
+    vi.mocked(createStudyPlan).mockReturnValueOnce(creating.promise)
+    const user = await renderScreen()
+
+    await user.click(await screen.findByRole('button', { name: `Create plan ${YEAR}` }))
+    await user.click(screen.getByRole('button', { name: 'Next year' }))
+    await user.click(screen.getByRole('button', { name: 'Previous year' }))
+    await screen.findByRole('button', { name: `Create plan ${YEAR}` })
     await act(async () => creating.reject('{"code":"plan_exists","message":"x"}'))
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()

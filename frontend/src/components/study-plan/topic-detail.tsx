@@ -37,7 +37,10 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
   // A save is on its way: the editors wait for it and the refreshed topic, so
   // no update is built from a topic the previous one already changed.
   const [saving, setSaving] = useState(false)
-  const savingRef = useRef(false)
+  // The title being saved, null when no save is on its way.
+  const sendingRef = useRef<string | null>(null)
+  // A title left in the field meanwhile, as typed: it is saved next.
+  const waitingTitleRef = useRef<string | null>(null)
 
   const current: StudyPlanTopicInput = {
     title: topic.title,
@@ -47,33 +50,46 @@ export function TopicDetail({ topic, onChanged, onSuggestCompletion }: TopicDeta
   }
 
   // The title sent is always the one on screen, so a status or month change
-  // never brings back a title the user has just replaced.
-  async function update(change: Partial<StudyPlanTopicInput> = {}): Promise<boolean> {
-    if (savingRef.current) return false
-    savingRef.current = true
+  // never brings back a title the user has just replaced. The backend trims
+  // it, so it is sent and then shown trimmed; text typed while it saved stays
+  // as typed. A title waiting for this save goes next, over what was saved.
+  async function update(change: Partial<StudyPlanTopicInput> = {}) {
+    if (sendingRef.current !== null) return
     setSaving(true)
     setError(null)
-    try {
-      await updateStudyPlanTopic(topic.id, { ...current, title: title.trim(), ...change })
-      await onChanged()
-      return true
-    } catch (err) {
-      setError(studyPlanErrorMessage(err))
-      return false
-    } finally {
-      savingRef.current = false
-      setSaving(false)
+    let saved = current
+    let typed: string | null = title
+    let next: StudyPlanTopicInput = { ...current, ...change }
+    while (typed !== null) {
+      const sent = typed
+      next = { ...next, title: sent.trim() }
+      sendingRef.current = next.title
+      try {
+        await updateStudyPlanTopic(topic.id, next)
+        saved = next
+        await onChanged()
+        setTitle((shown) => (shown === sent ? sent.trim() : shown))
+      } catch (err) {
+        setError(studyPlanErrorMessage(err))
+      }
+      next = saved
+      typed = waitingTitleRef.current
+      waitingTitleRef.current = null
     }
+    sendingRef.current = null
+    setSaving(false)
   }
 
-  // The backend trims the title, so compare and show it trimmed: a trailing
-  // space never makes every later blur save again. Text typed while it saved
-  // stays as typed.
+  // Compares the title trimmed, so a trailing space never makes every later
+  // blur save again. While a save is on its way the title waits for it, unless
+  // it is the one being saved (Enter and then leaving the field).
   async function saveTitle() {
-    const sent = title
-    const trimmed = sent.trim()
-    if (trimmed === topic.title) return
-    if (await update()) setTitle((typed) => (typed === sent ? trimmed : typed))
+    const trimmed = title.trim()
+    if (sendingRef.current !== null) {
+      waitingTitleRef.current = trimmed === sendingRef.current ? null : title
+      return
+    }
+    if (trimmed !== topic.title) await update()
   }
 
   async function remove() {

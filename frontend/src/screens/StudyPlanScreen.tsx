@@ -45,18 +45,29 @@ function StudyPlanScreen() {
   // Each read gets a number; only the latest one may touch the screen, so a
   // slow, older read never replaces the plan of a newer one.
   const readRef = useRef(0)
+  // The latest read, for the ones it replaced to wait for.
+  const latestReadRef = useRef<Promise<void>>(Promise.resolve())
+  // Counts year changes, so leaving a year and coming back is a new visit.
+  const visitRef = useRef(0)
 
+  // Resolves once the newest plan is on screen: a read replaced by a newer one
+  // waits for it, so nobody goes on with the plan from before their change.
   // Stryker disable ArrayDeclaration: refresh reads the year from the ref, so it never needs to change.
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(() => {
     const shown = yearRef.current
     const read = ++readRef.current
     const current = () => readRef.current === read && yearRef.current === shown
-    try {
-      const next = await getStudyPlan(shown)
-      if (current()) setPlan({ state: 'ready', plan: next })
-    } catch {
-      if (current()) setPlan({ state: 'failed' })
+    const load = async () => {
+      try {
+        const next = await getStudyPlan(shown)
+        if (current()) setPlan({ state: 'ready', plan: next })
+      } catch {
+        if (current()) setPlan({ state: 'failed' })
+      }
+      if (readRef.current !== read) await latestReadRef.current
     }
+    latestReadRef.current = load()
+    return latestReadRef.current
   }, [])
   // Stryker restore ArrayDeclaration
 
@@ -66,6 +77,7 @@ function StudyPlanScreen() {
 
   function changeYear(next: number) {
     yearRef.current = next
+    visitRef.current++
     setYear(next)
     setPlan({ state: 'loading' })
     setSelectedId(null)
@@ -78,13 +90,13 @@ function StudyPlanScreen() {
   }
 
   async function run(action: () => Promise<void>) {
-    const shown = yearRef.current
+    const visit = visitRef.current
     setError(null)
     try {
       await action()
     } catch (err) {
       // The user may have moved to another year meanwhile; its screen stays clean.
-      if (yearRef.current === shown) setError(studyPlanErrorMessage(err))
+      if (visitRef.current === visit) setError(studyPlanErrorMessage(err))
       return
     }
     await refresh()
