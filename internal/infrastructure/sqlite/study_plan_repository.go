@@ -121,8 +121,8 @@ func (r *StudyPlanRepository) SaveSubtopics(ctx context.Context, topicID string,
 		}
 		for _, s := range subs {
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO study_plan_subtopics (id, topic_id, title, done, position) VALUES (?, ?, ?, ?, ?)`,
-				s.ID, topicID, s.Title, s.Done, s.Position,
+				`INSERT INTO study_plan_subtopics (id, topic_id, title, status, position) VALUES (?, ?, ?, ?, ?)`,
+				s.ID, topicID, s.Title, s.Status, s.Position,
 			); err != nil {
 				return err
 			}
@@ -227,7 +227,7 @@ func (r *StudyPlanRepository) scanTopics(ctx context.Context, where string, arg 
 
 func (r *StudyPlanRepository) querySubtopics(ctx context.Context, topicID string) ([]studyplan.Subtopic, error) {
 	rows, err := execer(ctx, r.db).QueryContext(ctx,
-		`SELECT id, topic_id, title, done, position FROM study_plan_subtopics WHERE topic_id = ? ORDER BY position`, topicID)
+		`SELECT id, topic_id, title, status, position FROM study_plan_subtopics WHERE topic_id = ? ORDER BY position`, topicID)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: listing study plan subtopics: %w", err)
 	}
@@ -235,7 +235,7 @@ func (r *StudyPlanRepository) querySubtopics(ctx context.Context, topicID string
 	var subs []studyplan.Subtopic
 	for rows.Next() {
 		var s studyplan.Subtopic
-		if err := rows.Scan(&s.ID, &s.TopicID, &s.Title, &s.Done, &s.Position); err != nil {
+		if err := rows.Scan(&s.ID, &s.TopicID, &s.Title, &s.Status, &s.Position); err != nil {
 			return nil, fmt.Errorf("sqlite: reading study plan subtopic: %w", err)
 		}
 		subs = append(subs, s)

@@ -14,6 +14,8 @@ import { materialsEn } from './locales/materials-en'
 import { materialsPt } from './locales/materials-pt'
 import { learningSummaryEn } from './locales/learning-summary-en'
 import { learningSummaryPt } from './locales/learning-summary-pt'
+import { studyPlanEn } from './locales/study-plan-en'
+import { studyPlanPt } from './locales/study-plan-pt'
 
 // The Architecture Lab speaks the profile's assistant language. The rest of
 // the interface is English and does not go through i18next.
@@ -30,6 +32,8 @@ export const PROGRESS_TAB_NAMESPACE = 'progressTab'
 export const MATERIALS_NAMESPACE = 'materials'
 // The Learning summary dialog has its own namespace and the same language switch.
 export const LEARNING_SUMMARY_NAMESPACE = 'learningSummary'
+// The Study Plan screen has its own namespace and the same language switch.
+export const STUDY_PLAN_NAMESPACE = 'studyPlan'
 export type LabLanguage = 'en' | 'pt'
 
 // The profile stores 'pt' or 'en'. Anything else, an unset value included,
@@ -48,6 +52,7 @@ void i18n.use(initReactI18next).init({
       [PROGRESS_TAB_NAMESPACE]: progressTabEn,
       [MATERIALS_NAMESPACE]: materialsEn,
       [LEARNING_SUMMARY_NAMESPACE]: learningSummaryEn,
+      [STUDY_PLAN_NAMESPACE]: studyPlanEn,
     },
     pt: {
       [LAB_NAMESPACE]: pt,
@@ -57,6 +62,7 @@ void i18n.use(initReactI18next).init({
       [PROGRESS_TAB_NAMESPACE]: progressTabPt,
       [MATERIALS_NAMESPACE]: materialsPt,
       [LEARNING_SUMMARY_NAMESPACE]: learningSummaryPt,
+      [STUDY_PLAN_NAMESPACE]: studyPlanPt,
     },
   },
   lng: 'en',
@@ -69,6 +75,7 @@ void i18n.use(initReactI18next).init({
     PROGRESS_TAB_NAMESPACE,
     MATERIALS_NAMESPACE,
     LEARNING_SUMMARY_NAMESPACE,
+    STUDY_PLAN_NAMESPACE,
   ],
   defaultNS: LAB_NAMESPACE,
   initAsync: false,

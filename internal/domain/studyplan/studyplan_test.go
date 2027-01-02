@@ -176,11 +176,30 @@ func TestIsOverdue_neverForDoneOrDroppedTopics(t *testing.T) {
 }
 
 func subtopics(done ...bool) []Subtopic {
-	subs := make([]Subtopic, len(done))
+	statuses := make([]SubtopicStatus, len(done))
 	for i, d := range done {
-		subs[i] = Subtopic{ID: string(rune('a' + i)), TopicID: "t1", Title: string(rune('A' + i)), Done: d, Position: i}
+		statuses[i] = SubtopicPending
+		if d {
+			statuses[i] = SubtopicDone
+		}
+	}
+	return subtopicsWith(statuses...)
+}
+
+func subtopicsWith(statuses ...SubtopicStatus) []Subtopic {
+	subs := make([]Subtopic, len(statuses))
+	for i, st := range statuses {
+		subs[i] = Subtopic{ID: string(rune('a' + i)), TopicID: "t1", Title: string(rune('A' + i)), Status: st, Position: i}
 	}
 	return subs
+}
+
+func statusesOf(subs []Subtopic) []SubtopicStatus {
+	out := make([]SubtopicStatus, len(subs))
+	for i, s := range subs {
+		out[i] = s.Status
+	}
+	return out
 }
 
 func TestProgress_countsDoneSubtopics(t *testing.T) {
@@ -209,7 +228,7 @@ func TestToggleSubtopic_suggestsCompletionWhenTheLastPendingIsChecked(t *testing
 		// Then every subtopic is done, completion is suggested and the status is unchanged
 		require.NoError(t, err)
 		assert.True(t, result.SuggestCompletion, status)
-		assert.True(t, result.Topic.Subtopics[1].Done)
+		assert.Equal(t, SubtopicDone, result.Topic.Subtopics[1].Status)
 		assert.Equal(t, status, result.Topic.Status)
 	}
 }
@@ -224,8 +243,7 @@ func TestToggleSubtopic_doesNotSuggestWhenOthersArePending(t *testing.T) {
 
 	// Then it is done, the other is not, and nothing is suggested
 	require.NoError(t, err)
-	assert.True(t, result.Topic.Subtopics[0].Done)
-	assert.False(t, result.Topic.Subtopics[1].Done)
+	assert.Equal(t, []SubtopicStatus{SubtopicDone, SubtopicPending}, statusesOf(result.Topic.Subtopics))
 	assert.False(t, result.SuggestCompletion)
 }
 
@@ -255,7 +273,7 @@ func TestToggleSubtopic_uncheckingNeverSuggests(t *testing.T) {
 
 	// Then it is pending again and nothing is suggested
 	require.NoError(t, err)
-	assert.False(t, result.Topic.Subtopics[0].Done)
+	assert.Equal(t, SubtopicPending, result.Topic.Subtopics[0].Status)
 	assert.False(t, result.SuggestCompletion)
 }
 
@@ -269,7 +287,7 @@ func TestToggleSubtopic_doesNotChangeTheCallersTopic(t *testing.T) {
 
 	// Then the original value is untouched
 	require.NoError(t, err)
-	assert.False(t, topic.Subtopics[0].Done)
+	assert.Equal(t, SubtopicPending, topic.Subtopics[0].Status)
 }
 
 func TestToggleSubtopic_reportsAnUnknownSubtopic(t *testing.T) {
@@ -280,6 +298,166 @@ func TestToggleSubtopic_reportsAnUnknownSubtopic(t *testing.T) {
 	// When it is toggled, Then it is not found
 	_, err := ToggleSubtopic(topic, "zzz")
 	assert.ErrorIs(t, err, ErrSubtopicNotFound)
+}
+
+func TestToggleSubtopic_checkingTheInProgressOneLeavesNoneInProgress(t *testing.T) {
+	// Given a topic whose second subtopic is in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicDone, SubtopicInProgress, SubtopicPending)
+
+	// When the in-progress one is checked
+	result, err := ToggleSubtopic(topic, "b")
+
+	// Then it is done and no subtopic is in progress
+	require.NoError(t, err)
+	assert.Equal(t, []SubtopicStatus{SubtopicDone, SubtopicDone, SubtopicPending}, statusesOf(result.Topic.Subtopics))
+	assert.False(t, result.SuggestCompletion)
+}
+
+func TestToggleSubtopic_checkingTheLastInProgressOneSuggestsCompletion(t *testing.T) {
+	// Given a topic whose only open subtopic is in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicDone, SubtopicInProgress)
+
+	// When it is checked
+	result, err := ToggleSubtopic(topic, "b")
+
+	// Then completion is suggested
+	require.NoError(t, err)
+	assert.True(t, result.SuggestCompletion)
+}
+
+func TestStartSubtopic_marksItInProgress(t *testing.T) {
+	// Given a not-started topic with pending subtopics and none in progress
+	topic := validTopic()
+	topic.Status = StatusNotStarted
+	topic.Subtopics = subtopics(true, false, false)
+
+	// When the second is started
+	got, err := StartSubtopic(topic, "b")
+
+	// Then only it is in progress and the topic's own status is unchanged
+	require.NoError(t, err)
+	assert.Equal(t, []SubtopicStatus{SubtopicDone, SubtopicInProgress, SubtopicPending}, statusesOf(got.Subtopics))
+	assert.Equal(t, StatusNotStarted, got.Status)
+	assert.Equal(t, SubtopicPending, topic.Subtopics[1].Status)
+}
+
+func TestStartSubtopic_turnsThePreviousOneBackToPending(t *testing.T) {
+	// Given a topic with "a" in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicInProgress, SubtopicPending)
+
+	// When "b" is started
+	got, err := StartSubtopic(topic, "b")
+
+	// Then "b" replaces "a" as the one in progress
+	require.NoError(t, err)
+	assert.Equal(t, []SubtopicStatus{SubtopicPending, SubtopicInProgress}, statusesOf(got.Subtopics))
+}
+
+func TestStartSubtopic_reopensADoneSubtopic(t *testing.T) {
+	// Given a topic with a done subtopic and another in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicDone, SubtopicInProgress)
+
+	// When the done one is started
+	got, err := StartSubtopic(topic, "a")
+
+	// Then it is in progress again and the other is pending
+	require.NoError(t, err)
+	assert.Equal(t, []SubtopicStatus{SubtopicInProgress, SubtopicPending}, statusesOf(got.Subtopics))
+}
+
+func TestStartSubtopic_keepsTheOneAlreadyInProgress(t *testing.T) {
+	// Given a topic with "a" in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicInProgress, SubtopicDone)
+
+	// When "a" is started again
+	got, err := StartSubtopic(topic, "a")
+
+	// Then nothing changes
+	require.NoError(t, err)
+	assert.Equal(t, topic.Subtopics, got.Subtopics)
+}
+
+func TestStartSubtopic_reportsAnUnknownSubtopic(t *testing.T) {
+	// Given a topic without that subtopic
+	topic := validTopic()
+	topic.Subtopics = subtopics(false)
+
+	// When it is started, Then it is not found
+	_, err := StartSubtopic(topic, "zzz")
+	assert.ErrorIs(t, err, ErrSubtopicNotFound)
+}
+
+func TestStopSubtopic_turnsTheInProgressOneBackToPending(t *testing.T) {
+	// Given a topic with "b" in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicDone, SubtopicInProgress)
+
+	// When it is stopped
+	got, err := StopSubtopic(topic, "b")
+
+	// Then the topic has none in progress and the caller's topic is untouched
+	require.NoError(t, err)
+	assert.Equal(t, []SubtopicStatus{SubtopicDone, SubtopicPending}, statusesOf(got.Subtopics))
+	assert.Equal(t, SubtopicInProgress, topic.Subtopics[1].Status)
+}
+
+func TestStopSubtopic_leavesOtherStatusesUnchanged(t *testing.T) {
+	// Given a done and a pending subtopic
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicDone, SubtopicPending)
+
+	// When each is stopped
+	for _, id := range []string{"a", "b"} {
+		got, err := StopSubtopic(topic, id)
+
+		// Then nothing changes
+		require.NoError(t, err)
+		assert.Equal(t, topic.Subtopics, got.Subtopics, id)
+	}
+}
+
+func TestStopSubtopic_reportsAnUnknownSubtopic(t *testing.T) {
+	// Given a topic without that subtopic
+	topic := validTopic()
+	topic.Subtopics = subtopics(false)
+
+	// When it is stopped, Then it is not found
+	_, err := StopSubtopic(topic, "zzz")
+	assert.ErrorIs(t, err, ErrSubtopicNotFound)
+}
+
+func TestCurrentSubtopic(t *testing.T) {
+	// Given a topic with "b" in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicDone, SubtopicInProgress, SubtopicPending)
+
+	// When its current subtopic is read, Then it is "b"
+	current, ok := CurrentSubtopic(topic)
+	assert.True(t, ok)
+	assert.Equal(t, "b", current.ID)
+
+	// And a topic with none in progress has no current subtopic
+	topic.Subtopics = subtopics(true, false)
+	_, ok = CurrentSubtopic(topic)
+	assert.False(t, ok)
+}
+
+func TestMoveSubtopic_keepsTheStatus(t *testing.T) {
+	// Given a topic with "a" in progress
+	topic := validTopic()
+	topic.Subtopics = subtopicsWith(SubtopicInProgress, SubtopicPending)
+
+	// When it moves down
+	got, err := MoveSubtopic(topic, "a", DirectionDown)
+
+	// Then it is still in progress at its new place
+	require.NoError(t, err)
+	assert.Equal(t, []SubtopicStatus{SubtopicPending, SubtopicInProgress}, statusesOf(got.Subtopics))
 }
 
 func titles(subs []Subtopic) []string {
@@ -304,7 +482,7 @@ func TestAddSubtopic_appendsAtTheEnd(t *testing.T) {
 	// Then it is last, pending, trimmed and owned by the topic
 	require.NoError(t, err)
 	assert.Equal(t, []string{"A", "B", "Helm"}, titles(got.Subtopics))
-	assert.Equal(t, Subtopic{ID: "c", TopicID: "t1", Title: "Helm", Done: false, Position: 2}, got.Subtopics[2])
+	assert.Equal(t, Subtopic{ID: "c", TopicID: "t1", Title: "Helm", Status: SubtopicPending, Position: 2}, got.Subtopics[2])
 	assert.Len(t, topic.Subtopics, 2)
 }
 

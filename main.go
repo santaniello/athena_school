@@ -32,6 +32,7 @@ import (
 	applicationreset "github.com/santaniello/athena/internal/application/reset"
 	"github.com/santaniello/athena/internal/application/settings"
 	"github.com/santaniello/athena/internal/application/study"
+	applicationstudyplan "github.com/santaniello/athena/internal/application/studyplan"
 	domainknowledge "github.com/santaniello/athena/internal/domain/knowledge"
 	domainllm "github.com/santaniello/athena/internal/domain/llm"
 	"github.com/santaniello/athena/internal/infrastructure/athenahome"
@@ -362,6 +363,7 @@ func main() {
 		desktop.WithMindMapOfferService(mindMapOfferService),
 		desktop.WithProgressService(progressService),
 		desktop.WithLearningSummaryService(learningSummaryService),
+		desktop.WithStudyPlanService(applicationstudyplan.NewService(sqlite.NewStudyPlanRepository(db))),
 	)
 
 	err = wails.Run(&options.App{

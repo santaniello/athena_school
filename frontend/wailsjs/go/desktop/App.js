@@ -14,6 +14,14 @@ export function AcceptQuizOffer(arg1, arg2, arg3) {
   return window['go']['desktop']['App']['AcceptQuizOffer'](arg1, arg2, arg3);
 }
 
+export function AddStudyPlanMaterial(arg1, arg2) {
+  return window['go']['desktop']['App']['AddStudyPlanMaterial'](arg1, arg2);
+}
+
+export function AddStudyPlanSubtopic(arg1, arg2) {
+  return window['go']['desktop']['App']['AddStudyPlanSubtopic'](arg1, arg2);
+}
+
 export function AnswerDefenseQuestion(arg1, arg2) {
   return window['go']['desktop']['App']['AnswerDefenseQuestion'](arg1, arg2);
 }
@@ -66,6 +74,14 @@ export function CreateFolder(arg1) {
   return window['go']['desktop']['App']['CreateFolder'](arg1);
 }
 
+export function CreateStudyPlan(arg1) {
+  return window['go']['desktop']['App']['CreateStudyPlan'](arg1);
+}
+
+export function CreateStudyPlanTopic(arg1, arg2) {
+  return window['go']['desktop']['App']['CreateStudyPlanTopic'](arg1, arg2);
+}
+
 export function DeclineMindMapOffer(arg1) {
   return window['go']['desktop']['App']['DeclineMindMapOffer'](arg1);
 }
@@ -100,6 +116,22 @@ export function DeleteMindMap(arg1) {
 
 export function DeleteQuiz(arg1) {
   return window['go']['desktop']['App']['DeleteQuiz'](arg1);
+}
+
+export function DeleteStudyPlan(arg1) {
+  return window['go']['desktop']['App']['DeleteStudyPlan'](arg1);
+}
+
+export function DeleteStudyPlanMaterial(arg1) {
+  return window['go']['desktop']['App']['DeleteStudyPlanMaterial'](arg1);
+}
+
+export function DeleteStudyPlanSubtopic(arg1, arg2) {
+  return window['go']['desktop']['App']['DeleteStudyPlanSubtopic'](arg1, arg2);
+}
+
+export function DeleteStudyPlanTopic(arg1) {
+  return window['go']['desktop']['App']['DeleteStudyPlanTopic'](arg1);
 }
 
 export function DeleteStudySession(arg1) {
@@ -246,6 +278,10 @@ export function GetSessionSourceDocument(arg1, arg2) {
   return window['go']['desktop']['App']['GetSessionSourceDocument'](arg1, arg2);
 }
 
+export function GetStudyPlan(arg1) {
+  return window['go']['desktop']['App']['GetStudyPlan'](arg1);
+}
+
 export function GetStudySessionProgress(arg1) {
   return window['go']['desktop']['App']['GetStudySessionProgress'](arg1);
 }
@@ -358,6 +394,10 @@ export function ListStudySessionsByFolder(arg1) {
   return window['go']['desktop']['App']['ListStudySessionsByFolder'](arg1);
 }
 
+export function MoveStudyPlanSubtopic(arg1, arg2, arg3) {
+  return window['go']['desktop']['App']['MoveStudyPlanSubtopic'](arg1, arg2, arg3);
+}
+
 export function MoveStudySession(arg1, arg2) {
   return window['go']['desktop']['App']['MoveStudySession'](arg1, arg2);
 }
@@ -396,6 +436,10 @@ export function RemoveSessionSource(arg1, arg2) {
 
 export function RenameFolder(arg1, arg2) {
   return window['go']['desktop']['App']['RenameFolder'](arg1, arg2);
+}
+
+export function RenameStudyPlanSubtopic(arg1, arg2, arg3) {
+  return window['go']['desktop']['App']['RenameStudyPlanSubtopic'](arg1, arg2, arg3);
 }
 
 export function RequestHint(arg1, arg2) {
@@ -470,12 +514,20 @@ export function StartKnowledgeIndex(arg1) {
   return window['go']['desktop']['App']['StartKnowledgeIndex'](arg1);
 }
 
+export function StartStudyPlanSubtopic(arg1, arg2) {
+  return window['go']['desktop']['App']['StartStudyPlanSubtopic'](arg1, arg2);
+}
+
 export function StartStudySession(arg1, arg2, arg3) {
   return window['go']['desktop']['App']['StartStudySession'](arg1, arg2, arg3);
 }
 
 export function Startup(arg1) {
   return window['go']['desktop']['App']['Startup'](arg1);
+}
+
+export function StopStudyPlanSubtopic(arg1, arg2) {
+  return window['go']['desktop']['App']['StopStudyPlanSubtopic'](arg1, arg2);
 }
 
 export function SubmitAttempt(arg1, arg2, arg3) {
@@ -486,8 +538,20 @@ export function SubmitQuizAttempt(arg1, arg2) {
   return window['go']['desktop']['App']['SubmitQuizAttempt'](arg1, arg2);
 }
 
+export function ToggleStudyPlanSubtopic(arg1, arg2) {
+  return window['go']['desktop']['App']['ToggleStudyPlanSubtopic'](arg1, arg2);
+}
+
 export function UpdateProfile(arg1) {
   return window['go']['desktop']['App']['UpdateProfile'](arg1);
+}
+
+export function UpdateStudyPlanMaterial(arg1, arg2) {
+  return window['go']['desktop']['App']['UpdateStudyPlanMaterial'](arg1, arg2);
+}
+
+export function UpdateStudyPlanTopic(arg1, arg2) {
+  return window['go']['desktop']['App']['UpdateStudyPlanTopic'](arg1, arg2);
 }
 
 export function UploadBackupToDrive(arg1) {
